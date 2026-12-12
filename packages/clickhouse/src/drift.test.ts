@@ -2,7 +2,14 @@ import { datatap, resource } from "@datatap/core";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 
-import { freshName, select, tableNames, useDatabase } from "./clickhouse.test-utils.ts";
+import {
+  freshName,
+  intercepting,
+  select,
+  tableNames,
+  useDatabase,
+} from "./clickhouse.test-utils.ts";
+import { clickhouse } from "./clickhouse.ts";
 import { createMarker } from "./marker.ts";
 import { markerName } from "./names.ts";
 import { commitRound, readItems, signal, stageWrites, tableOf } from "./transactions.test-utils.ts";
@@ -11,6 +18,9 @@ const rows = [
   { id: 1, v: "a" },
   { id: 2, v: "b" },
 ];
+
+const upstream = (count: number) =>
+  Array.from({ length: count }, (_, index) => ({ id: index + 1, v: `v${index + 1}` }));
 
 const failureOf = (run: Promise<unknown>) =>
   run.then(
@@ -405,6 +415,48 @@ describe("a ClickHouse table that changed under datatap", () => {
         await connection.close();
 
         expect(await readItems(client, table)).toStrictEqual(rows);
+      }),
+  );
+
+  it.effect(
+    "loads the whole table again after the table is dropped while an earlier commit is still recorded but not moved",
+    () =>
+      Effect.promise(async () => {
+        const { client, destination } = database();
+        const table = tableOf(freshName("dropped"), "append");
+        const growing = (count: number) =>
+          resource(table.name, {
+            write: "append",
+            cursor: { field: "id" },
+            load: ({ lastValue }) =>
+              upstream(count).filter(({ id }) => lastValue === undefined || id > Number(lastValue)),
+          });
+        const stuck = datatap({
+          destination: clickhouse({
+            client: intercepting(client, (query, run) =>
+              /MOVE PARTITION/.test(query) ? Promise.reject(new Error("move failed")) : run(),
+            ),
+          }),
+        });
+        const tap = datatap({ destination: destination() });
+
+        await tap.run(growing(2));
+        await tap.run(growing(4));
+
+        expect(await failureOf(stuck.run(growing(6)))).toMatchObject({ kind: "transient" });
+        expect(await readItems(client, table)).toStrictEqual(upstream(4));
+        expect(
+          (await tableNames(client)).filter((name) =>
+            name.startsWith(`_datatap_stage__${table.name}__v3__`),
+          ),
+        ).toHaveLength(1);
+
+        await client.command({ query: `DROP TABLE \`${table.name}\`` });
+
+        const result = await tap.run(growing(7));
+
+        expect(result.resources[0]).toMatchObject({ status: "loaded", rowCount: 7 });
+        expect(await readItems(client, table)).toStrictEqual(upstream(7));
       }),
   );
 
