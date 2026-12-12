@@ -65,6 +65,35 @@ describe("a merge table created before it could hold deleted rows", () => {
   );
 
   it.effect(
+    "refuses a delete when the stage that creates the table is versioned and the empty older table it adopts is not",
+    () =>
+      Effect.promise(async () => {
+        const { client, destination } = database();
+        const table = tableOf(freshName("adopted"), "merge");
+
+        await client.command({
+          query: `CREATE TABLE \`${table.name}\` (id Int64, v Nullable(String)) ENGINE = ReplacingMergeTree ORDER BY (id)`,
+        });
+
+        const connection = await destination().connect();
+        const deleting = await connection.begin();
+
+        await deleting.claim(table.name, signal);
+        await deleting.applySchemaChanges([{ kind: "create-table", table }]);
+
+        const outcome = await settled(deleting.delete?.(table, [{ id: 2 }]) ?? Promise.resolve());
+
+        await deleting.rollback();
+        await connection.close();
+
+        expect(outcome).toMatchObject({ _tag: "DeleteNeedsVersionedTable", kind: "data" });
+        expect(
+          (await tableNames(client)).filter((name) => name.startsWith("_datatap_stage__")),
+        ).toStrictEqual([]);
+      }),
+  );
+
+  it.effect(
     "refuses a delete with a hint to run once with fullRefresh, and after that run deletes reach the table",
     () =>
       Effect.promise(async () => {

@@ -274,6 +274,49 @@ describe("a table that is dropped while a recorded commit has not been moved", (
   );
 
   it.effect(
+    "applies a recorded commit while the stages of other runs are listed as well, and drops all of them",
+    () =>
+      Effect.promise(async () => {
+        const { client, destination } = database();
+        const table = tableOf(freshName("crowded"), "append");
+
+        await commitRound(destination(), table, false, [[{ id: 1, v: "a" }]], "first");
+
+        const connection = await destination().connect();
+
+        await stageWrites(connection, table, true, [[{ id: 2, v: "b" }]], "second");
+        await stageWrites(connection, table, true, [[{ id: 3, v: "c" }]], "other");
+
+        const stages = (await tableNames(client)).filter((name) =>
+          name.startsWith(`_datatap_stage__${table.name}__v2__`),
+        );
+
+        expect(stages).toHaveLength(2);
+
+        const [recorded = ""] = stages;
+
+        await client.command({
+          query: createMarker(markerName(table.name, 2), {
+            state: "second",
+            pending: { stage: recorded, truncate: false },
+          }),
+        });
+
+        const claiming = await connection.begin();
+
+        expect(await claiming.claim(table.name, signal)).toBe("second");
+        await claiming.rollback();
+        await connection.close();
+
+        const stored = await readItems(client, table);
+
+        expect(stored).toHaveLength(2);
+        expect(stored[0]).toStrictEqual({ id: 1, v: "a" });
+        expect(await objectsOf(table.name)).toStrictEqual([markerName(table.name, 2)]);
+      }),
+  );
+
+  it.effect(
     "keeps every older marker while it cannot drop the stage it skipped, so a later claim still sees that the commit is not the first",
     () =>
       Effect.promise(async () => {
