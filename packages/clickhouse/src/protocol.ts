@@ -136,12 +136,9 @@ const observeColumnsOf = (client: Client, expected: TableSchema, name: string) =
   Effect.map(columnsOf(client, name), (columns) => observation(expected, columns));
 
 const observeAhead = Effect.fnUntraced(function* (client: Client, expected: TableSchema) {
-  const { latest, stages } = yield* listObjects(client, expected.name);
+  const { latest } = yield* listObjects(client, expected.name);
   const pending = latest === undefined ? undefined : (yield* decodeMarker(latest.comment)).pending;
-  const ahead =
-    pending !== undefined && stages.some(({ name }) => name === pending.stage)
-      ? yield* columnsOf(client, pending.stage)
-      : [];
+  const ahead = pending === undefined ? [] : yield* columnsOf(client, pending.stage);
 
   return observation(expected, [...ahead, ...(yield* columnsOf(client, expected.name))]);
 });
