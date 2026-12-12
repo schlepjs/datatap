@@ -5,6 +5,7 @@ import { Schema } from "effect";
 import { closeDatabase, openDatabase, select } from "./clickhouse.test-utils.ts";
 import type { TestDatabase } from "./clickhouse.test-utils.ts";
 import { MarkerJson } from "./marker.ts";
+import { createTable } from "./statements.ts";
 import { DELETED_COLUMN, VERSION_COLUMN } from "@datatap/core/internal";
 
 const MARKER_TABLE = /^_datatap_state__(.+)__v[1-9]\d*$/;
@@ -143,6 +144,7 @@ describeDestinationContract({
   supportsMerge: true,
   supportsDelete: true,
   supportsDrift: true,
+  supportsHandEdits: true,
   runs: { differential: 6, text: 12, int64: 6, timestamp: 12, drift: 6 },
   create: async () => {
     const opened = await openDatabase();
@@ -167,6 +169,24 @@ describeDestinationContract({
       readTimestampColumn: (table, column) => readClickhouseTimestampColumn(opened, table, column),
       dropTable: (table) => dropClickhouseTable(opened, table),
       dropState: (table) => dropClickhouseState(opened, table),
+      createTable: async (table, columns, primaryKey) => {
+        await opened.client.command({
+          query: createTable(table, {
+            name: table,
+            writeDisposition: primaryKey.length > 0 ? "merge" : "append",
+            columns: columns.map((name) => ({
+              name,
+              type: "bigint",
+              primaryKey: primaryKey.includes(name),
+            })),
+          }),
+        });
+      },
+      dropColumn: async (table, column) => {
+        await opened.client.command({
+          query: `ALTER TABLE \`${table}\` DROP COLUMN \`${column}\``,
+        });
+      },
       close: () => closeDatabase(opened),
     };
   },

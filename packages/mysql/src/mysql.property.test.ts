@@ -1,4 +1,5 @@
 import { datatap, resource, RunError } from "@datatap/core";
+import { createTable } from "@datatap/sql";
 import { describeDestinationContract } from "@datatap/testing";
 import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest";
 import { Effect, Predicate, Schema } from "effect";
@@ -6,6 +7,7 @@ import { createPool } from "mysql2/promise";
 import type { Pool } from "mysql2/promise";
 import { inject } from "vite-plus/test";
 
+import { mysqlDialect } from "./dialect.ts";
 import { statuses } from "./locks.test-utils.ts";
 import { mysql } from "./mysql.ts";
 import {
@@ -62,6 +64,7 @@ describe("mysql conformance", () => {
     supportsMerge: true,
     supportsDelete: true,
     supportsDrift: true,
+    supportsHandEdits: true,
     runs: { differential: 15, text: 20, int64: 20, timestamp: 40, drift: 10 },
     create: async () => {
       const shared = requirePool();
@@ -80,6 +83,25 @@ describe("mysql conformance", () => {
           await shared.query(
             `DELETE FROM ${quoted(database)}.\`_datatap_state\` WHERE table_name = ?`,
             [table],
+          );
+        },
+        createTable: async (table, columns, primaryKey) => {
+          await shared.query(`CREATE DATABASE IF NOT EXISTS ${quoted(database)}`);
+          await shared.query(
+            createTable(mysqlDialect(database), {
+              name: table,
+              writeDisposition: primaryKey.length > 0 ? "merge" : "append",
+              columns: columns.map((name) => ({
+                name,
+                type: "bigint",
+                primaryKey: primaryKey.includes(name),
+              })),
+            }).sql,
+          );
+        },
+        dropColumn: async (table, column) => {
+          await shared.query(
+            `ALTER TABLE ${quoted(database)}.${quoted(table)} DROP COLUMN ${quoted(column)}`,
           );
         },
       };
