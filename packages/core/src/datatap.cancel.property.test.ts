@@ -64,6 +64,8 @@ const slowDestination = (operation: Operation, settles: Settles) => {
 
   const wrap = (transaction: DestinationTransaction): DestinationTransaction => ({
     claim: (table, signal) => call("claim", () => transaction.claim(table, signal)),
+    observe: (expected) => transaction.observe(expected),
+    hasRows: (table) => transaction.hasRows(table),
     applySchemaChanges: (changes) =>
       call("applySchemaChanges", () => transaction.applySchemaChanges(changes)),
     truncate: (table) => transaction.truncate(table),

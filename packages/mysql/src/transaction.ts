@@ -1,5 +1,5 @@
 import type { Row, SchemaChange, TableSchema } from "@datatap/core";
-import { DriverError } from "@datatap/core/internal";
+import { DriverError, hasNoRows, observeInState } from "@datatap/core/internal";
 import type { EffectConnection, EffectTransaction } from "@datatap/core/internal";
 import {
   addColumn,
@@ -300,6 +300,8 @@ export const mysqlConnection = Effect.gen(function* () {
         Effect.suspend(() => (phase.kind === "idle" ? acquire(table) : Effect.void)).pipe(
           Effect.andThen(storedState(table)),
         ),
+      observe: observeInState,
+      hasRows: hasNoRows,
       applySchemaChanges: (changes) =>
         update((open) => ({ ...open, changes: [...open.changes, ...changes] })),
       truncate: (table) => update((open) => ({ ...open, emptied: table })),
@@ -325,6 +327,7 @@ export const mysqlConnection = Effect.gen(function* () {
 
   const connection: EffectConnection = {
     readState: storedState,
+    observe: observeInState,
     begin: Effect.sync(transaction),
   };
 

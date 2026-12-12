@@ -1,5 +1,11 @@
 import type { Row, SchemaChange, TableSchema } from "@datatap/core";
-import { DELETED_COLUMN, DriverError, VERSION_COLUMN } from "@datatap/core/internal";
+import {
+  DELETED_COLUMN,
+  DriverError,
+  hasNoRows,
+  observeInState,
+  VERSION_COLUMN,
+} from "@datatap/core/internal";
 import type { EffectConnection, EffectTransaction } from "@datatap/core/internal";
 import { Effect, Predicate, Random, Schedule, Schema } from "effect";
 
@@ -387,6 +393,8 @@ const transaction = (client: Client): EffectTransaction => {
   });
 
   return {
+    observe: observeInState,
+    hasRows: hasNoRows,
     claim: Effect.fnUntraced(function* (table: string) {
       if (phase.kind !== "idle") {
         return yield* new DriverError({
@@ -441,6 +449,7 @@ export const connection = Effect.gen(function* () {
   const client = yield* ClickhouseClient;
 
   const connected: EffectConnection = {
+    observe: observeInState,
     readState: (table) =>
       Effect.gen(function* () {
         const { latest } = yield* listObjects(client, table);

@@ -1,4 +1,4 @@
-import { DriverError } from "@datatap/core/internal";
+import { DriverError, hasNoRows, observeInState } from "@datatap/core/internal";
 import type { EffectConnection, EffectTransaction } from "@datatap/core/internal";
 import { DateTime, Effect, Schema } from "effect";
 
@@ -65,6 +65,8 @@ export const sqlConnection = Effect.gen(function* () {
         Effect.suspend(() => (phase.kind === "idle" ? open(table) : Effect.void)).pipe(
           Effect.andThen(storedState(table)),
         ),
+      observe: observeInState,
+      hasRows: hasNoRows,
       applySchemaChanges: (changes) =>
         executeAll(changes.flatMap((change) => schemaChange(dialect, change))),
       truncate: (table) => driver.execute(truncate(dialect, table)),
@@ -81,6 +83,7 @@ export const sqlConnection = Effect.gen(function* () {
   };
 
   const connection: EffectConnection = {
+    observe: observeInState,
     readState: (table) =>
       driver
         .query(dialect.stateTableExists)

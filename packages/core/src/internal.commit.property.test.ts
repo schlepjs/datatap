@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 
-import { fromEffect } from "./internal.ts";
+import { fromEffect, hasNoRows, observeInState } from "./internal.ts";
 import { intBetween } from "./property.test-utils.ts";
 
 const Scenario = Schema.Struct({
@@ -53,8 +53,11 @@ const commitWithSignal = async ({ interruptible, signalAt }: Scenario) => {
     "driver",
     Effect.succeed({
       readState: () => Effect.undefined,
+      observe: observeInState,
       begin: Effect.succeed({
         claim: () => Effect.undefined,
+        observe: observeInState,
+        hasRows: hasNoRows,
         applySchemaChanges: () => Effect.void,
         truncate: () => Effect.void,
         insert: () => Effect.void,

@@ -1,5 +1,12 @@
 import type { Destination, Row, TableSchema } from "@datatap/core";
-import { DriverError, attempt, attemptPromise, fromEffect } from "@datatap/core/internal";
+import {
+  DriverError,
+  attempt,
+  attemptPromise,
+  fromEffect,
+  hasNoRows,
+  observeInState,
+} from "@datatap/core/internal";
 import type { EffectTransaction } from "@datatap/core/internal";
 import { Clock, Effect, Random } from "effect";
 
@@ -385,6 +392,8 @@ const transaction = (storage: Storage, options: FilesystemOptions): EffectTransa
   ];
 
   return {
+    observe: observeInState,
+    hasRows: hasNoRows,
     claim: Effect.fnUntraced(function* (table: string) {
       const state = yield* loadState(storage, table);
       claimed.set(table, state);
@@ -444,6 +453,7 @@ export const filesystem = (options: FilesystemOptions): Destination =>
   fromEffect(
     "filesystem",
     Effect.succeed({
+      observe: observeInState,
       readState: (table: string) =>
         Effect.map(loadState(options.storage, table), (state) => state.state),
       begin: Effect.sync(() => transaction(options.storage, options)),

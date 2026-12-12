@@ -74,6 +74,8 @@ export const memory = (): MemoryDestination => {
 
     return {
       claim: async (table) => states.get(table),
+      observe: async () => ({ kind: "in-state" }),
+      hasRows: async () => false,
       applySchemaChanges: async (changes) => {
         for (const change of changes) {
           applyChange(tables, change);
@@ -139,6 +141,7 @@ export const memory = (): MemoryDestination => {
     name: "memory",
     connect: async () => ({
       readState: async (table) => committed.states.get(table),
+      observe: async () => ({ kind: "in-state" }),
       begin: async () => begin(),
       close: async () => {},
     }),

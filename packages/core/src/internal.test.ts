@@ -2,13 +2,22 @@ import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 
 import type { FailureClassification } from "./failure.ts";
-import { attempt, attemptPromise, DriverError, fromEffect } from "./internal.ts";
+import {
+  attempt,
+  attemptPromise,
+  DriverError,
+  fromEffect,
+  hasNoRows,
+  observeInState,
+} from "./internal.ts";
 import type { EffectConnection, EffectTransaction } from "./internal.ts";
 
 const transient = (): FailureClassification => ({ kind: "transient" });
 
 const transactionOver = (overrides: Partial<EffectTransaction>): EffectTransaction => ({
   claim: () => Effect.undefined,
+  observe: observeInState,
+  hasRows: hasNoRows,
   applySchemaChanges: () => Effect.void,
   truncate: () => Effect.void,
   insert: () => Effect.void,
@@ -21,6 +30,7 @@ const transactionOver = (overrides: Partial<EffectTransaction>): EffectTransacti
 
 const connectionOver = (transaction: EffectTransaction): EffectConnection => ({
   readState: (table) => Effect.succeed(`state of ${table}`),
+  observe: observeInState,
   begin: Effect.succeed(transaction),
 });
 
@@ -92,6 +102,51 @@ describe("fromEffect", () => {
       expect(transaction.delete).toBeUndefined();
     }),
   );
+  it("forwards observe and hasRows of the connection and of a transaction", async () => {
+    const present = { kind: "present", drift: [{ kind: "missing", column: "a" }] } as const;
+    const asked: Array<string> = [];
+    const destination = fromEffect(
+      "observing",
+      Effect.succeed({
+        ...connectionOver(
+          transactionOver({
+            observe: (expected) =>
+              Effect.sync(() => {
+                asked.push(`transaction observes ${expected.name}`);
+
+                return present;
+              }),
+            hasRows: (table) =>
+              Effect.sync(() => {
+                asked.push(`transaction asks rows of ${table}`);
+
+                return true;
+              }),
+          }),
+        ),
+        observe: (expected: { readonly name: string }) =>
+          Effect.sync(() => {
+            asked.push(`connection observes ${expected.name}`);
+
+            return { kind: "absent" } as const;
+          }),
+      }),
+    );
+    const connection = await destination.connect();
+    const transaction = await connection.begin();
+
+    expect(await connection.observe(emptyTable, new AbortController().signal)).toStrictEqual({
+      kind: "absent",
+    });
+    expect(await transaction.observe(emptyTable)).toStrictEqual(present);
+    expect(await transaction.hasRows("t")).toBe(true);
+    expect(asked).toStrictEqual([
+      "connection observes t",
+      "transaction observes t",
+      "transaction asks rows of t",
+    ]);
+  });
+
   it("rejects with the cause and closes the scope when connecting fails", async () => {
     const cause = new Error("no route to host");
     const closed: Array<string> = [];
@@ -209,6 +264,7 @@ describe("fromEffect", () => {
     ["claim", "for a lock"],
     ["commit", "to commit"],
     ["readState", "to read state"],
+    ["observe", "to observe a table"],
   ] as const)("stops waiting in %s when the signal aborts", async (operation, waitingFor) => {
     const reason = new Error("run cancelled");
     const controller = new AbortController();
@@ -222,6 +278,7 @@ describe("fromEffect", () => {
           }),
         ),
         readState: () => Effect.never,
+        observe: () => Effect.never,
       }),
     ).connect();
     const transaction = await connection.begin();
@@ -229,6 +286,7 @@ describe("fromEffect", () => {
       claim: () => transaction.claim("t", controller.signal),
       commit: () => transaction.commit(controller.signal),
       readState: () => connection.readState("t", controller.signal),
+      observe: () => connection.observe(emptyTable, controller.signal),
     }[operation]();
 
     controller.abort(reason);
