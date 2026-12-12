@@ -4,7 +4,7 @@ import { Effect, Layer } from "effect";
 
 import { PostgresClient } from "./connection.ts";
 import type { PostgresLocation } from "./connection.ts";
-import { postgresDialect } from "./dialect.ts";
+import { postgresCatalog, postgresDialect } from "./dialect.ts";
 import { quote } from "./identifiers.ts";
 
 const CLOSED_CONNECTION_CHECK_INTERVAL = "1s";
@@ -73,6 +73,7 @@ export const postgresDriver = (location: PostgresLocation, schema: string) =>
 
       return SqlDriver.of({
         dialect,
+        catalog: postgresCatalog(dialect),
         execute,
         write: writeWithStatements(dialect, execute),
         query: (statement) =>

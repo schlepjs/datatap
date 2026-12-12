@@ -1,5 +1,5 @@
 import { castStateAsText, onConflictDoUpdate, orderNullsFirst } from "@datatap/sql";
-import type { SqlDialect } from "@datatap/sql";
+import type { SqlCatalog, SqlDialect } from "@datatap/sql";
 
 import { toUtcTimestamp } from "./timestamp.ts";
 
@@ -31,4 +31,9 @@ export const sqliteDialect: SqlDialect = {
     sql: "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_datatap_state'",
     values: [],
   },
+};
+
+export const sqliteCatalog: SqlCatalog = {
+  columns: (table) => ({ sql: "SELECT name FROM pragma_table_info(?)", values: [table] }),
+  physical: (name) => name,
 };

@@ -1,5 +1,5 @@
 import { castStateAsText, onConflictDoUpdate, orderNullsFirst } from "@datatap/sql";
-import type { SqlDialect } from "@datatap/sql";
+import type { SqlCatalog, SqlDialect } from "@datatap/sql";
 
 import { identifier, quote } from "./identifiers.ts";
 
@@ -33,4 +33,12 @@ export const postgresDialect = (schema: string): SqlDialect => ({
     sql: "SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = '_datatap_state'",
     values: [identifier(schema)],
   },
+});
+
+export const postgresCatalog = (dialect: SqlDialect): SqlCatalog => ({
+  columns: (table) => ({
+    sql: "SELECT attname AS name FROM pg_catalog.pg_attribute WHERE attrelid = to_regclass($1) AND attnum > 0 AND NOT attisdropped",
+    values: [dialect.table(table)],
+  }),
+  physical: identifier,
 });
