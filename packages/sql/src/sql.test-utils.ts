@@ -68,7 +68,7 @@ export const dialectOf = ({ schema, placeholders, maxParameters }: DialectSpec):
   stateTableExists: { sql: "STATE TABLE EXISTS", values: [] },
 });
 
-export const TEST_CATALOG: SqlCatalog = {
+const TEST_CATALOG: SqlCatalog = {
   columns: (table) => ({ sql: `COLUMNS OF ${table}`, values: [] }),
   physical: (name) => `P<${name}>`,
 };
