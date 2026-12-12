@@ -80,6 +80,46 @@ export const observing = (
   },
 });
 
+export interface LookCounts {
+  connectionObserves: number;
+  transactionObserves: number;
+  hasRows: number;
+}
+
+export const countingLooks = (inner: Destination, counts: LookCounts): Destination => ({
+  name: inner.name,
+  classify: inner.classify,
+  connect: async () => {
+    const connection = await inner.connect();
+
+    return {
+      ...connection,
+      observe: async (expected, signal) => {
+        counts.connectionObserves += 1;
+
+        return connection.observe(expected, signal);
+      },
+      begin: async (): Promise<DestinationTransaction> => {
+        const transaction = await connection.begin();
+
+        return {
+          ...transaction,
+          observe: async (expected) => {
+            counts.transactionObserves += 1;
+
+            return transaction.observe(expected);
+          },
+          hasRows: async (table) => {
+            counts.hasRows += 1;
+
+            return transaction.hasRows(table);
+          },
+        };
+      },
+    };
+  },
+});
+
 export const recordingChanges = (
   inner: Destination,
   applied: Array<SchemaChange>,
