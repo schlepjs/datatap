@@ -1,7 +1,7 @@
 import { datatap, resource } from "@datatap/core";
-import type { Destination, Row } from "@datatap/core";
+import type { Row } from "@datatap/core";
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Schema } from "effect";
+import { Schema } from "effect";
 
 import {
   AdversarialText,
@@ -13,41 +13,13 @@ import {
   toInt64,
 } from "./arbitraries.test-utils.ts";
 import { runDifferential } from "./differential.ts";
-import type { RowIdentity } from "./differential.ts";
+import { describeDriftCases } from "./drift.ts";
+import { withHarness } from "./harness.ts";
+import type { DestinationContract, DestinationHarness, TimestampColumnReading } from "./harness.ts";
 import { readDecodedState } from "./state.ts";
 import { describeEdgeMoment, describeValidMoment, EdgeMoment, ValidMoment } from "./timestamps.ts";
 
 const FIRST_INSTANT_SECONDS = 1_767_276_002;
-
-export interface TimestampColumnReading {
-  readonly isTimestamp: boolean;
-  readonly values: ReadonlyArray<string | null>;
-  readonly orderedValues?: ReadonlyArray<string | null>;
-}
-
-export interface DestinationHarness {
-  readonly destination: Destination;
-  readonly readRows: (table: string) => Promise<ReadonlyArray<Row>>;
-  readonly readStateTables?: () => Promise<ReadonlyArray<string>>;
-  readonly readTimestampColumn?: (table: string, column: string) => Promise<TimestampColumnReading>;
-  readonly close?: () => Promise<void>;
-}
-
-export interface ContractRuns {
-  readonly differential?: number;
-  readonly text?: number;
-  readonly int64?: number;
-  readonly timestamp?: number;
-}
-
-export interface DestinationContract {
-  readonly name: string;
-  readonly supportsMerge: boolean;
-  readonly supportsDelete?: boolean;
-  readonly rowIdentity?: RowIdentity;
-  readonly runs?: ContractRuns;
-  readonly create: () => Promise<DestinationHarness>;
-}
 
 const LOAD_ID = "_datatap_load_id";
 
@@ -73,19 +45,6 @@ const sortByBigIntKey = (rows: ReadonlyArray<Row>, key: string) =>
 
     return 0;
   });
-
-const withHarness = Effect.fnUntraced(function* <A>(
-  create: () => Promise<DestinationHarness>,
-  work: (harness: DestinationHarness) => Promise<A>,
-) {
-  const harness = yield* Effect.acquireRelease(Effect.promise(create), (opened) =>
-    Effect.promise(async () => {
-      await opened.close?.();
-    }),
-  );
-
-  return yield* Effect.promise(() => work(harness));
-}, Effect.scoped);
 
 const checkMergeInt64 = async (harness: DestinationHarness, ids: ReadonlyArray<bigint>) => {
   const tap = datatap({ destination: harness.destination });
@@ -291,6 +250,10 @@ export const describeDestinationContract = (contract: DestinationContract) => {
   const scenarioSchema = contract.supportsMerge ? MergeScenario : AppendOnlyScenario;
 
   describe(`${contract.name} destination contract`, () => {
+    if (contract.supportsDrift === true) {
+      describeDriftCases(contract, contract.runs?.drift ?? 20);
+    }
+
     it.effect.prop(
       "matches memory() across writes, incremental cursors, schema evolution, full refresh and failed reruns",
       [scenarioSchema],

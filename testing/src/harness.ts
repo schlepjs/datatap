@@ -1,0 +1,51 @@
+import type { Destination, Row } from "@datatap/core";
+import { Effect } from "effect";
+
+import type { RowIdentity } from "./differential.ts";
+
+export interface TimestampColumnReading {
+  readonly isTimestamp: boolean;
+  readonly values: ReadonlyArray<string | null>;
+  readonly orderedValues?: ReadonlyArray<string | null>;
+}
+
+export interface DestinationHarness {
+  readonly destination: Destination;
+  readonly readRows: (table: string) => Promise<ReadonlyArray<Row>>;
+  readonly readStateTables?: () => Promise<ReadonlyArray<string>>;
+  readonly readTimestampColumn?: (table: string, column: string) => Promise<TimestampColumnReading>;
+  readonly dropTable?: (table: string) => Promise<void>;
+  readonly dropState?: (table: string) => Promise<void>;
+  readonly close?: () => Promise<void>;
+}
+
+export interface ContractRuns {
+  readonly differential?: number;
+  readonly text?: number;
+  readonly int64?: number;
+  readonly timestamp?: number;
+  readonly drift?: number;
+}
+
+export interface DestinationContract {
+  readonly name: string;
+  readonly supportsMerge: boolean;
+  readonly supportsDelete?: boolean;
+  readonly supportsDrift?: boolean;
+  readonly rowIdentity?: RowIdentity;
+  readonly runs?: ContractRuns;
+  readonly create: () => Promise<DestinationHarness>;
+}
+
+export const withHarness = Effect.fnUntraced(function* <A>(
+  create: () => Promise<DestinationHarness>,
+  work: (harness: DestinationHarness) => Promise<A>,
+) {
+  const harness = yield* Effect.acquireRelease(Effect.promise(create), (opened) =>
+    Effect.promise(async () => {
+      await opened.close?.();
+    }),
+  );
+
+  return yield* Effect.promise(() => work(harness));
+}, Effect.scoped);
