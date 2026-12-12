@@ -3,7 +3,8 @@ import { DELETED_COLUMN, DriverError, VERSION_COLUMN } from "@datatap/core/inter
 import type { EffectConnection, EffectTransaction } from "@datatap/core/internal";
 import { Effect, Predicate, Random, Schedule, Schema } from "effect";
 
-import { ClickhouseClient } from "./client.ts";
+import { ClickhouseClient, decodeOrFail } from "./client.ts";
+import type { Client } from "./client.ts";
 import { CommitNotApplied, DeleteNeedsVersionedTable, StateConflict } from "./failures.ts";
 import { createMarker, MarkerJson } from "./marker.ts";
 import type { Marker } from "./marker.ts";
@@ -19,11 +20,9 @@ import {
   createTable,
 } from "./statements.ts";
 import { observation } from "./observation.ts";
-import { isVersionedEngine } from "./engine.ts";
+import { columnsOf, versionedEngines, versionFloor } from "./table.ts";
 import { insertRows, insertTombstones, keyColumns } from "./insert.ts";
 import { encodeRows } from "./values.ts";
-
-type Client = ClickhouseClient["Service"];
 
 type Pending = NonNullable<Marker["pending"]>;
 
@@ -32,6 +31,7 @@ interface Staged {
   readonly table: string;
   readonly version: number;
   readonly stage: string;
+  readonly creates: boolean;
   readonly truncate: boolean;
   readonly rebuild: boolean;
   readonly versioned: boolean;
@@ -48,42 +48,14 @@ const TABLE_ALREADY_EXISTS = "57";
 const LIST_OBJECTS =
   "SELECT name, comment FROM system.tables WHERE database = currentDatabase() AND (startsWith(name, {marker:String}) OR startsWith(name, {stage:String}))";
 
-const LIST_COLUMNS =
-  "SELECT name, type FROM system.columns WHERE database = currentDatabase() AND table = {name:String} ORDER BY position";
-
-const LIST_ENGINES =
-  "SELECT engine_full FROM system.tables WHERE database = currentDatabase() AND name IN ({stage:String}, {table:String})";
-
 const FIND_TABLE =
   "SELECT 1 AS present FROM system.tables WHERE database = currentDatabase() AND name = {name:String}";
 
 const Objects = Schema.Array(Schema.Struct({ name: Schema.String, comment: Schema.String }));
 
-const Engines = Schema.Array(Schema.Struct({ engine_full: Schema.String }));
-
-const Columns = Schema.Array(Schema.Struct({ name: Schema.String, type: Schema.String }));
-
-const Floor = Schema.Tuple([Schema.Struct({ version: Schema.FiniteFromString })]);
-
-const decodeOrFail = <A, I>(schema: Schema.Codec<A, I>) => {
-  const decode = Schema.decodeUnknownEffect(schema);
-
-  return (input: unknown) =>
-    decode(input).pipe(Effect.mapError((cause) => new DriverError({ cause })));
-};
-
 const decodeObjects = decodeOrFail(Objects);
 
-const decodeColumns = decodeOrFail(Columns);
-
-const decodeEngines = decodeOrFail(Engines);
-
 const decodeMarker = decodeOrFail(MarkerJson);
-
-const decodeFloor = decodeOrFail(Floor);
-
-const hasVersion = (columns: ReadonlyArray<{ readonly name: string }>) =>
-  columns.some(({ name }) => name === VERSION_COLUMN);
 
 const isCode = (error: DriverError, code: string) =>
   Predicate.hasProperty(error.cause, "code") && error.cause.code === code;
@@ -112,6 +84,8 @@ const listObjects = Effect.fnUntraced(function* (client: Client, table: string) 
   return { markers, stages, latest };
 });
 
+type Listed = Effect.Success<ReturnType<typeof listObjects>>;
+
 const exists = (client: Client, name: string) =>
   Effect.map(client.query(FIND_TABLE, { name }), (rows) => rows.length > 0);
 
@@ -129,51 +103,61 @@ const stillPending = Effect.fnUntraced(function* (client: Client, pending: Pendi
   return pending.truncate || (yield* holdsRows(client, pending.stage));
 });
 
-const columnsOf = (client: Client, name: string) =>
-  client.query(LIST_COLUMNS, { name }).pipe(Effect.flatMap(decodeColumns));
-
 const observeColumnsOf = (client: Client, expected: TableSchema, name: string) =>
   Effect.map(columnsOf(client, name), (columns) => observation(expected, columns));
 
+const olderThan = <Marker extends { readonly version: number }>(
+  markers: ReadonlyArray<Marker>,
+  latest: { readonly version: number },
+) => markers.filter(({ version }) => version < latest.version);
+
+const mayCreate = (pending: Pending, createdByRun: boolean) => createdByRun || pending.truncate;
+
+const unmoved = Effect.fnUntraced(function* (
+  client: Client,
+  table: string,
+  { markers, stages, latest }: Listed,
+  pending: Pending | undefined,
+) {
+  if (
+    latest === undefined ||
+    pending === undefined ||
+    !stages.some(({ name }) => name === pending.stage)
+  ) {
+    return undefined;
+  }
+
+  const creates = mayCreate(pending, olderThan(markers, latest).length === 0);
+  const applies =
+    (yield* stillPending(client, pending)) && (creates || (yield* exists(client, table)));
+
+  return { pending, creates, applies };
+});
+
 const observeAhead = Effect.fnUntraced(function* (client: Client, expected: TableSchema) {
-  const { latest } = yield* listObjects(client, expected.name);
+  const listed = yield* listObjects(client, expected.name);
+  const { latest } = listed;
   const pending = latest === undefined ? undefined : (yield* decodeMarker(latest.comment)).pending;
-  const ahead = pending === undefined ? [] : yield* columnsOf(client, pending.stage);
+  const left = yield* unmoved(client, expected.name, listed, pending);
+  const ahead = left?.applies === true ? yield* columnsOf(client, left.pending.stage) : [];
 
   return observation(expected, [...ahead, ...(yield* columnsOf(client, expected.name))]);
 });
 
-const versionFloor = Effect.fnUntraced(function* (client: Client, table: string) {
-  if (!hasVersion(yield* columnsOf(client, table))) {
-    return 0;
-  }
-
-  const [{ version }] = yield* decodeFloor(
-    yield* client.query(
-      `SELECT toString(max(${quoteIdentifier(VERSION_COLUMN)})) AS version FROM ${quoteIdentifier(table)}`,
-    ),
-  );
-
-  return version;
-});
-
-const versionedEngines = Effect.fnUntraced(function* (
+const apply = Effect.fnUntraced(function* (
   client: Client,
-  stage: string,
   table: string,
+  pending: Pending,
+  creates: boolean,
 ) {
-  const engines = yield* decodeEngines(yield* client.query(LIST_ENGINES, { stage, table }));
-
-  return engines.every(({ engine_full }) => isVersionedEngine(engine_full));
-});
-
-const apply = Effect.fnUntraced(function* (client: Client, table: string, pending: Pending) {
   yield* Effect.gen(function* () {
     if (pending.rebuild === true) {
       return yield* client.command(cloneTable(table, pending.stage));
     }
 
-    yield* client.command(createLikeIfAbsent(table, pending.stage));
+    if (creates) {
+      yield* client.command(createLikeIfAbsent(table, pending.stage));
+    }
 
     const [staged, stored] = yield* Effect.all([
       columnsOf(client, pending.stage),
@@ -219,11 +203,14 @@ const settle = Effect.fnUntraced(function* (client: Client, table: string) {
   }
 
   const marker = yield* decodeMarker(latest.comment);
-  const pending = marker.pending;
+  const left = yield* unmoved(client, table, { markers, stages, latest }, marker.pending);
 
-  if (pending !== undefined && stages.some((stage) => stage.name === pending.stage)) {
-    yield* apply(client, table, pending);
-    yield* drop(client, pending.stage);
+  if (left !== undefined) {
+    if (left.applies) {
+      yield* apply(client, table, left.pending, left.creates);
+    }
+
+    yield* drop(client, left.pending.stage);
   }
 
   yield* Effect.forEach(
@@ -232,7 +219,7 @@ const settle = Effect.fnUntraced(function* (client: Client, table: string) {
     { discard: true },
   );
   yield* Effect.forEach(
-    markers.filter((older) => older.version < latest.version),
+    olderThan(markers, latest),
     (older) => dropQuietly(client, older.name, "Could not drop an outdated state marker"),
     { discard: true },
   );
@@ -262,6 +249,7 @@ const transaction = (client: Client): EffectTransaction => {
       table,
       version,
       stage,
+      creates: created !== undefined,
       truncate: false,
       rebuild: false,
       versioned: false,
@@ -378,7 +366,12 @@ const transaction = (client: Client): EffectTransaction => {
     }
 
     if (pending !== undefined) {
-      yield* apply(client, current.table, pending).pipe(
+      yield* apply(
+        client,
+        current.table,
+        pending,
+        mayCreate(pending, staged?.creates === true),
+      ).pipe(
         Effect.mapError(
           (error) =>
             new DriverError({
