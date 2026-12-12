@@ -107,12 +107,14 @@ const idsOf = (database: string) =>
   );
 
 describe("a mysql transaction", () => {
-  it.effect("refuses to change or write a table before it has claimed one", () =>
+  it.effect("refuses to look at, change or write a table before it has claimed one", () =>
     connected(freshName("unclaimed"), (connection) =>
       Effect.gen(function* () {
         const open = yield* connection.begin;
         const failures = yield* Effect.forEach(
           [
+            open.observe(events),
+            open.hasRows("events"),
             open.applySchemaChanges([{ kind: "create-table", table: events }]),
             open.truncate(events),
             open.insert(events, [{ id: 1 }]),
@@ -125,7 +127,7 @@ describe("a mysql transaction", () => {
 
         expect(failures.map((failure) => failure.cause)).toStrictEqual(
           failures.map(
-            () => new Error("A MySQL transaction writes only after it claims its table."),
+            () => new Error("A MySQL transaction works on its table only after it claims it."),
           ),
         );
       }),

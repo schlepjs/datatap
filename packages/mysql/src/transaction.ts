@@ -185,7 +185,7 @@ export const mysqlConnection = Effect.gen(function* () {
       Effect.suspend(() =>
         phase.kind === "claimed"
           ? use(phase)
-          : Effect.fail(failure("A MySQL transaction writes only after it claims its table.")),
+          : Effect.fail(failure("A MySQL transaction works on its table only after it claims it.")),
       );
 
     const update = (change: (open: Claimed) => Claimed) =>
@@ -307,10 +307,9 @@ export const mysqlConnection = Effect.gen(function* () {
         Effect.suspend(() => (phase.kind === "idle" ? acquire(table) : Effect.void)).pipe(
           Effect.andThen(storedState(table)),
         ),
-      observe: (expected) =>
-        Effect.suspend(() => observeTable(expected, phase.kind === "claimed" ? phase.changes : [])),
+      observe: (expected) => claimed((open) => observeTable(expected, open.changes)),
       hasRows: (table) =>
-        ask(firstRow(dialect, table)).pipe(Effect.map(({ length }) => length > 0)),
+        claimed(() => ask(firstRow(dialect, table)).pipe(Effect.map(({ length }) => length > 0))),
       applySchemaChanges: (changes) =>
         update((open) => ({ ...open, changes: [...open.changes, ...changes] })),
       truncate: (table) => update((open) => ({ ...open, emptied: table })),
