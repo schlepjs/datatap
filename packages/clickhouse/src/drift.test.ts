@@ -88,7 +88,9 @@ describe("a ClickHouse table that changed under datatap", () => {
         expect(await readItems(client, table)).toStrictEqual(rows);
         expect(await markersOf(table.name)).toStrictEqual([]);
         expect(
-          (await tableNames(client)).filter((name) => name.startsWith("_datatap_stage__")),
+          (await tableNames(client)).filter((name) =>
+            name.startsWith(`_datatap_stage__${table.name}__`),
+          ),
         ).toStrictEqual([]);
 
         await client.command({ query: `DROP TABLE \`${table.name}\`` });
@@ -107,7 +109,7 @@ describe("a ClickHouse table that changed under datatap", () => {
         const tap = datatap({ destination: destination() });
 
         await client.command({
-          query: `CREATE TABLE \`${table.name}\` (id Int64, v Nullable(String)) ENGINE = MergeTree ORDER BY tuple()`,
+          query: `CREATE TABLE \`${table.name}\` (id Nullable(Int64), v Nullable(String)) ENGINE = MergeTree ORDER BY tuple()`,
         });
         await client.command({
           query: `INSERT INTO \`${table.name}\` VALUES (1, 'a'), (2, 'b')`,
@@ -139,7 +141,7 @@ describe("a ClickHouse table that changed under datatap", () => {
       const tap = datatap({ destination: destination() });
 
       await client.command({
-        query: `CREATE TABLE \`${plain.name}\` (id Int64, v Nullable(String)) ENGINE = MergeTree ORDER BY tuple()`,
+        query: `CREATE TABLE \`${plain.name}\` (id Nullable(Int64), v Nullable(String)) ENGINE = MergeTree ORDER BY tuple()`,
       });
 
       const result = await tap.run(appendTo(plain.name));
@@ -257,8 +259,70 @@ describe("a ClickHouse table that changed under datatap", () => {
           ),
         ).toStrictEqual([null, "x", "y"]);
         expect(
-          (await tableNames(client)).filter((table) => table.startsWith("_datatap_stage__")),
+          (await tableNames(client)).filter((table) =>
+            table.startsWith(`_datatap_stage__${name}__`),
+          ),
         ).toStrictEqual([]);
+      }),
+  );
+
+  it.effect(
+    "fails and names a column whose type was changed, leaves the rows alone, and loads again once the type is back or only wrapped in LowCardinality",
+    () =>
+      Effect.promise(async () => {
+        const { client, destination } = database();
+        const table = tableOf(freshName("retyped"), "append");
+        const tap = datatap({ destination: destination() });
+        const alter = (type: string) =>
+          client.command({ query: `ALTER TABLE \`${table.name}\` MODIFY COLUMN v ${type}` });
+        const count = async () =>
+          (await select(client, `SELECT count() AS n FROM \`${table.name}\``))[0]?.["n"];
+
+        await tap.run(appendTo(table.name));
+        await alter("String");
+
+        expect(await failureOf(tap.run(appendTo(table.name)))).toMatchObject({
+          kind: "data",
+          cause: {
+            _tag: "DataError",
+            message: `Column "v" of table "${table.name}" has type String, but datatap needs Nullable(String).`,
+            hint: expect.stringContaining("Change the column back"),
+          },
+        });
+        expect(await count()).toBe("2");
+
+        await alter("Nullable(String)");
+        await tap.run(appendTo(table.name));
+        await alter("LowCardinality(Nullable(String))");
+        await tap.run(appendTo(table.name));
+
+        expect(await count()).toBe("6");
+      }),
+  );
+
+  it.effect(
+    "refuses to add a column that the table holds with another type, rather than write into it",
+    () =>
+      Effect.promise(async () => {
+        const { client, destination } = database();
+        const table = tableOf(freshName("clash"), "append");
+        const tap = datatap({ destination: destination() });
+
+        await tap.run(appendTo(table.name));
+        await client.command({
+          query: `ALTER TABLE \`${table.name}\` ADD COLUMN extra Nullable(Int32)`,
+        });
+
+        expect(
+          await failureOf(tap.run(appendTo(table.name, [{ id: 3, v: "c", extra: "x" }]))),
+        ).toMatchObject({
+          kind: "data",
+          cause: {
+            _tag: "DataError",
+            message: `Column "extra" of table "${table.name}" has type Nullable(Int32), but datatap needs Nullable(String).`,
+          },
+        });
+        expect(await readItems(client, table)).toStrictEqual(rows);
       }),
   );
 

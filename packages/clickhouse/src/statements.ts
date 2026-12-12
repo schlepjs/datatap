@@ -1,22 +1,9 @@
-import type { ColumnSchema, ColumnType, TableSchema } from "@datatap/core";
+import type { ColumnSchema, TableSchema } from "@datatap/core";
 
 import { VERSIONED_ENGINE } from "./engine.ts";
 import { quoteIdentifier } from "./quoting.ts";
+import { definitionType, nullable } from "./types.ts";
 import { DELETED_COLUMN, VERSION_COLUMN } from "@datatap/core/internal";
-
-const TYPES: Readonly<Record<ColumnType, string>> = {
-  text: "String",
-  bigint: "Int64",
-  double: "Float64",
-  bool: "Bool",
-  timestamp: "String",
-  json: "String",
-};
-
-const nullable = ({ type }: ColumnSchema) => `Nullable(${TYPES[type]})`;
-
-const definitionType = (column: ColumnSchema, merges: boolean) =>
-  merges && column.primaryKey ? TYPES[column.type] : nullable(column);
 
 const definition = (column: ColumnSchema, merges: boolean) =>
   `${quoteIdentifier(column.name)} ${definitionType(column, merges)}`;
