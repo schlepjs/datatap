@@ -106,28 +106,20 @@ const stillPending = Effect.fnUntraced(function* (client: Client, pending: Pendi
 const observeColumnsOf = (client: Client, expected: TableSchema, name: string) =>
   Effect.map(columnsOf(client, name), (columns) => observation(expected, columns));
 
-const olderThan = <Marker extends { readonly version: number }>(
-  markers: ReadonlyArray<Marker>,
-  latest: { readonly version: number },
-) => markers.filter(({ version }) => version < latest.version);
-
-const mayCreate = (pending: Pending, createdByRun: boolean) => createdByRun || pending.truncate;
+const mayCreate = ({ truncate }: { readonly truncate: boolean }, createdByRun: boolean) =>
+  createdByRun || truncate;
 
 const unmoved = Effect.fnUntraced(function* (
   client: Client,
   table: string,
-  { markers, stages, latest }: Listed,
+  { markers, stages }: Pick<Listed, "markers" | "stages">,
   pending: Pending | undefined,
 ) {
-  if (
-    latest === undefined ||
-    pending === undefined ||
-    !stages.some(({ name }) => name === pending.stage)
-  ) {
+  if (pending === undefined || !stages.some(({ name }) => name === pending.stage)) {
     return undefined;
   }
 
-  const creates = mayCreate(pending, olderThan(markers, latest).length === 0);
+  const creates = mayCreate(pending, markers.length === 1);
   const applies =
     (yield* stillPending(client, pending)) && (creates || (yield* exists(client, table)));
 
@@ -203,7 +195,7 @@ const settle = Effect.fnUntraced(function* (client: Client, table: string) {
   }
 
   const marker = yield* decodeMarker(latest.comment);
-  const left = yield* unmoved(client, table, { markers, stages, latest }, marker.pending);
+  const left = yield* unmoved(client, table, { markers, stages }, marker.pending);
 
   if (left !== undefined) {
     if (left.applies) {
@@ -219,7 +211,7 @@ const settle = Effect.fnUntraced(function* (client: Client, table: string) {
     { discard: true },
   );
   yield* Effect.forEach(
-    olderThan(markers, latest),
+    markers.filter((older) => older.version < latest.version),
     (older) => dropQuietly(client, older.name, "Could not drop an outdated state marker"),
     { discard: true },
   );
@@ -336,6 +328,7 @@ const transaction = (client: Client): EffectTransaction => {
       staged === undefined
         ? undefined
         : { stage: staged.stage, truncate: staged.truncate, rebuild: staged.rebuild };
+    const creates = staged !== undefined && mayCreate(staged, staged.creates);
     const lost = new DriverError({
       cause: new StateConflict({
         table: current.table,
@@ -366,12 +359,7 @@ const transaction = (client: Client): EffectTransaction => {
     }
 
     if (pending !== undefined) {
-      yield* apply(
-        client,
-        current.table,
-        pending,
-        mayCreate(pending, staged?.creates === true),
-      ).pipe(
+      yield* apply(client, current.table, pending, creates).pipe(
         Effect.mapError(
           (error) =>
             new DriverError({
