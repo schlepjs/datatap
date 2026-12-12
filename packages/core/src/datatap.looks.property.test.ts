@@ -38,7 +38,7 @@ const resourceOf = (scenario: Scenario, rows: ReadonlyArray<number>) => {
 };
 
 it.effect.prop(
-  "looks at the table twice and asks for no rows when an unchanged resource runs again",
+  "observes the table once on the connection and once at the claim, and never asks for rows, when an unchanged resource runs again",
   [Scenario],
   ([scenario]) =>
     Effect.promise(async () => {
