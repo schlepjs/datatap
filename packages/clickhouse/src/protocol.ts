@@ -1,11 +1,5 @@
 import type { Row, SchemaChange, TableSchema } from "@datatap/core";
-import {
-  DELETED_COLUMN,
-  DriverError,
-  hasNoRows,
-  observeInState,
-  VERSION_COLUMN,
-} from "@datatap/core/internal";
+import { DELETED_COLUMN, DriverError, VERSION_COLUMN } from "@datatap/core/internal";
 import type { EffectConnection, EffectTransaction } from "@datatap/core/internal";
 import { Effect, Predicate, Random, Schedule, Schema } from "effect";
 
@@ -24,6 +18,7 @@ import {
   createLikeIfAbsent,
   createTable,
 } from "./statements.ts";
+import { observation } from "./observation.ts";
 import { isVersionedEngine } from "./engine.ts";
 import { insertRows, insertTombstones, keyColumns } from "./insert.ts";
 import { encodeRows } from "./values.ts";
@@ -120,20 +115,33 @@ const listObjects = Effect.fnUntraced(function* (client: Client, table: string) 
 const exists = (client: Client, name: string) =>
   Effect.map(client.query(FIND_TABLE, { name }), (rows) => rows.length > 0);
 
+const holdsRows = (client: Client, table: string) =>
+  Effect.map(
+    client.query(`SELECT 1 AS present FROM ${quoteIdentifier(table)} LIMIT 1`),
+    (rows) => rows.length > 0,
+  );
+
 const stillPending = Effect.fnUntraced(function* (client: Client, pending: Pending) {
   if (!(yield* exists(client, pending.stage))) {
     return false;
   }
 
-  return (
-    pending.truncate ||
-    (yield* client.query(`SELECT 1 AS present FROM ${quoteIdentifier(pending.stage)} LIMIT 1`))
-      .length > 0
-  );
+  return pending.truncate || (yield* holdsRows(client, pending.stage));
 });
 
 const columnsOf = (client: Client, name: string) =>
   client.query(LIST_COLUMNS, { name }).pipe(Effect.flatMap(decodeColumns));
+
+const observeColumnsOf = (client: Client, expected: TableSchema, name: string) =>
+  Effect.map(columnsOf(client, name), (columns) => observation(expected, columns));
+
+const observeAhead = Effect.fnUntraced(function* (client: Client, expected: TableSchema) {
+  const { latest } = yield* listObjects(client, expected.name);
+  const pending = latest === undefined ? undefined : (yield* decodeMarker(latest.comment)).pending;
+  const ahead = pending === undefined ? [] : yield* columnsOf(client, pending.stage);
+
+  return observation(expected, [...ahead, ...(yield* columnsOf(client, expected.name))]);
+});
 
 const versionFloor = Effect.fnUntraced(function* (client: Client, table: string) {
   if (!hasVersion(yield* columnsOf(client, table))) {
@@ -393,8 +401,11 @@ const transaction = (client: Client): EffectTransaction => {
   });
 
   return {
-    observe: observeInState,
-    hasRows: hasNoRows,
+    observe: (expected) =>
+      Effect.suspend(() =>
+        observeColumnsOf(client, expected, phase.kind === "staged" ? phase.stage : expected.name),
+      ),
+    hasRows: (table) => holdsRows(client, table),
     claim: Effect.fnUntraced(function* (table: string) {
       if (phase.kind !== "idle") {
         return yield* new DriverError({
@@ -449,7 +460,7 @@ export const connection = Effect.gen(function* () {
   const client = yield* ClickhouseClient;
 
   const connected: EffectConnection = {
-    observe: observeInState,
+    observe: (expected) => observeAhead(client, expected),
     readState: (table) =>
       Effect.gen(function* () {
         const { latest } = yield* listObjects(client, table);

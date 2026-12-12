@@ -71,7 +71,7 @@ const readClickhouseRows = async (
   );
 
   if (engines.length === 0) {
-    return [];
+    throw new Error(`The table ${table} does not exist.`);
   }
 
   const columns = await stateColumns(opened, table);
@@ -93,6 +93,21 @@ const readClickhouseRows = async (
       ]),
     );
   });
+};
+
+const dropClickhouseTable = async (opened: TestDatabase, table: string) => {
+  await opened.client.command({ query: `DROP TABLE IF EXISTS \`${table}\` SYNC` });
+};
+
+const dropClickhouseState = async (opened: TestDatabase, table: string) => {
+  const markers = await select(
+    opened.client,
+    `SELECT name FROM system.tables WHERE database = currentDatabase() AND startsWith(name, '_datatap_state__${table}__v')`,
+  );
+
+  for (const marker of markers) {
+    await opened.client.command({ query: `DROP TABLE \`${String(marker["name"])}\` SYNC` });
+  }
 };
 
 const readClickhouseTimestampColumn = async (
@@ -127,7 +142,8 @@ describeDestinationContract({
   name: "clickhouse",
   supportsMerge: true,
   supportsDelete: true,
-  runs: { differential: 6, text: 12, int64: 6, timestamp: 12 },
+  supportsDrift: true,
+  runs: { differential: 6, text: 12, int64: 6, timestamp: 12, drift: 6 },
   create: async () => {
     const opened = await openDatabase();
 
@@ -149,6 +165,8 @@ describeDestinationContract({
         ),
       ],
       readTimestampColumn: (table, column) => readClickhouseTimestampColumn(opened, table, column),
+      dropTable: (table) => dropClickhouseTable(opened, table),
+      dropState: (table) => dropClickhouseState(opened, table),
       close: () => closeDatabase(opened),
     };
   },
