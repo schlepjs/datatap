@@ -673,4 +673,96 @@ describe("a mysql commit that applies schema changes to a table that already exi
       );
     }),
   );
+  it.effect("adds only the columns its change names, though its table has more", () =>
+    Effect.gen(function* () {
+      const database = freshName("named_columns");
+      const named = { name: "title", type: "text", primaryKey: false } as const;
+      const other = { name: "note", type: "text", primaryKey: false } as const;
+      const table: TableSchema = { ...events, columns: [...events.columns, named, other] };
+
+      yield* connected(database, (connection) =>
+        Effect.gen(function* () {
+          yield* Effect.promise(() =>
+            admin.query(`CREATE TABLE ${quoted(database)}.events (id BIGINT)`),
+          );
+
+          const open = yield* connection.begin;
+
+          yield* open.claim("events");
+          yield* open.applySchemaChanges([{ kind: "add-columns", table, columns: [named] }]);
+          yield* open.commit;
+
+          expect(
+            yield* Effect.promise(async () =>
+              (
+                await select(
+                  admin,
+                  "SELECT column_name AS name FROM information_schema.columns WHERE table_schema = ? AND table_name = 'events' ORDER BY ordinal_position",
+                  [database],
+                )
+              ).map((row) => String(row["name"])),
+            ),
+          ).toStrictEqual(["id", "title"]);
+        }),
+      );
+    }),
+  );
+
+  it.effect(
+    "fails, and creates nothing, when columns are to be added to a table that is gone",
+    () =>
+      Effect.gen(function* () {
+        const database = freshName("add_to_gone");
+
+        yield* connected(database, (connection) =>
+          Effect.gen(function* () {
+            const open = yield* connection.begin;
+
+            yield* open.claim("events");
+            yield* open.applySchemaChanges([
+              {
+                kind: "add-columns",
+                table: wider,
+                columns: [{ name: "title", type: "text", primaryKey: false }],
+              },
+            ]);
+
+            const failure = yield* Effect.flip(open.commit);
+
+            yield* open.rollback;
+
+            expect(failure).toBeInstanceOf(DriverError);
+            expect(yield* tablesOf(database)).toStrictEqual(["_datatap_state"]);
+          }),
+        );
+      }),
+  );
+
+  it.effect("accepts text for a key column of a table that is not merged", () =>
+    Effect.gen(function* () {
+      const database = freshName("append_key");
+      const tags: TableSchema = {
+        name: "tags",
+        writeDisposition: "append",
+        columns: [{ name: "name", type: "text", primaryKey: true }],
+      };
+
+      yield* connected(database, (connection) =>
+        Effect.gen(function* () {
+          yield* Effect.promise(() =>
+            admin.query(`CREATE TABLE ${quoted(database)}.tags (name LONGTEXT)`),
+          );
+
+          const open = yield* connection.begin;
+
+          yield* open.claim("tags");
+          yield* open.applySchemaChanges([{ kind: "create-table", table: tags }]);
+          yield* open.writeState("tags", "state");
+          yield* open.commit;
+
+          expect(yield* connection.readState("tags")).toBe("state");
+        }),
+      );
+    }),
+  );
 });
