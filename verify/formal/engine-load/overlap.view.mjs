@@ -19,6 +19,7 @@ const STEP = {
   ReadState: "reads the table's state",
   ClaimTable: "claims the table",
   TakenOver: "finds that another run moved the resume point",
+  ClaimStops: "finds a table that is not the one the state describes",
   Fails: "a call fails or the signal fires",
   NextTransaction: "goes on",
   OutOfTime: "the deadline has passed",

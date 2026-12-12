@@ -25,6 +25,7 @@ const STEP = {
   ReadState: "the state is read",
   ClaimTable: "claims the table [the stored progress is the one it expects]",
   TakenOver: "claims the table [another run moved the progress], rollback",
+  ClaimStops: "claims the table [the table is not the one the state describes], the run fails",
   Checkpoint: "a position is worth a checkpoint",
   StreamEnds: "the source has no more records",
   Fails: "a call fails or the signal fires, rollback",

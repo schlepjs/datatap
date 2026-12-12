@@ -6,7 +6,9 @@
     "TakeoverOnlyByOthers",
     "OutcomeMatchesStore",
     "LockReleased",
-    "DeletionApplied"
+    "DeletionApplied",
+    "NoWriteOverUnownedRows",
+    "NoCursorRowsInRecreatedTable"
   ],
   "configs": [
     {
@@ -17,7 +19,9 @@
         "RestartRuns": "{}",
         "Segments": "3",
         "Order": "\"sorted\"",
-        "Shape": "\"plain\""
+        "Shape": "\"plain\"",
+        "TableDrops": "0",
+        "StateDrops": "0"
       }
     },
     {
@@ -28,7 +32,9 @@
         "RestartRuns": "{}",
         "Segments": "3",
         "Order": "\"sorted\"",
-        "Shape": "\"plain\""
+        "Shape": "\"plain\"",
+        "TableDrops": "0",
+        "StateDrops": "0"
       }
     },
     {
@@ -39,7 +45,9 @@
         "RestartRuns": "{}",
         "Segments": "3",
         "Order": "\"sorted\"",
-        "Shape": "\"plain\""
+        "Shape": "\"plain\"",
+        "TableDrops": "0",
+        "StateDrops": "0"
       }
     },
     {
@@ -50,7 +58,9 @@
         "RestartRuns": "{2}",
         "Segments": "3",
         "Order": "\"sorted\"",
-        "Shape": "\"plain\""
+        "Shape": "\"plain\"",
+        "TableDrops": "0",
+        "StateDrops": "0"
       }
     },
     {
@@ -61,7 +71,9 @@
         "RestartRuns": "{}",
         "Segments": "3",
         "Order": "\"shared\"",
-        "Shape": "\"plain\""
+        "Shape": "\"plain\"",
+        "TableDrops": "0",
+        "StateDrops": "0"
       }
     },
     {
@@ -72,7 +84,9 @@
         "RestartRuns": "{}",
         "Segments": "3",
         "Order": "\"unsorted\"",
-        "Shape": "\"plain\""
+        "Shape": "\"plain\"",
+        "TableDrops": "0",
+        "StateDrops": "0"
       }
     },
     {
@@ -83,7 +97,9 @@
         "RestartRuns": "{2}",
         "Segments": "3",
         "Order": "\"unsorted\"",
-        "Shape": "\"plain\""
+        "Shape": "\"plain\"",
+        "TableDrops": "0",
+        "StateDrops": "0"
       }
     },
     {
@@ -94,7 +110,9 @@
         "RestartRuns": "{}",
         "Segments": "3",
         "Order": "\"sorted\"",
-        "Shape": "\"delete\""
+        "Shape": "\"delete\"",
+        "TableDrops": "0",
+        "StateDrops": "0"
       }
     },
     {
@@ -105,7 +123,9 @@
         "RestartRuns": "{}",
         "Segments": "3",
         "Order": "\"sorted\"",
-        "Shape": "\"recreate\""
+        "Shape": "\"recreate\"",
+        "TableDrops": "0",
+        "StateDrops": "0"
       }
     },
     {
@@ -116,7 +136,9 @@
         "RestartRuns": "{}",
         "Segments": "3",
         "Order": "\"sorted\"",
-        "Shape": "\"recreate\""
+        "Shape": "\"recreate\"",
+        "TableDrops": "0",
+        "StateDrops": "0"
       }
     },
     {
@@ -127,7 +149,9 @@
         "RestartRuns": "{}",
         "Segments": "3",
         "Order": "\"shared\"",
-        "Shape": "\"delete\""
+        "Shape": "\"delete\"",
+        "TableDrops": "0",
+        "StateDrops": "0"
       }
     },
     {
@@ -138,7 +162,87 @@
         "RestartRuns": "{}",
         "Segments": "3",
         "Order": "\"unsorted\"",
-        "Shape": "\"recreate\""
+        "Shape": "\"recreate\"",
+        "TableDrops": "0",
+        "StateDrops": "0"
+      }
+    },
+    {
+      "name": "the table is dropped between runs",
+      "constants": {
+        "Runs": "{1, 2}",
+        "FullRefreshRuns": "{}",
+        "RestartRuns": "{}",
+        "Segments": "3",
+        "Order": "\"sorted\"",
+        "Shape": "\"plain\"",
+        "TableDrops": "1",
+        "StateDrops": "0"
+      }
+    },
+    {
+      "name": "the state is deleted between runs",
+      "constants": {
+        "Runs": "{1, 2}",
+        "FullRefreshRuns": "{}",
+        "RestartRuns": "{}",
+        "Segments": "3",
+        "Order": "\"sorted\"",
+        "Shape": "\"plain\"",
+        "TableDrops": "0",
+        "StateDrops": "1"
+      }
+    },
+    {
+      "name": "the table is dropped and the state is deleted",
+      "constants": {
+        "Runs": "{1, 2}",
+        "FullRefreshRuns": "{}",
+        "RestartRuns": "{}",
+        "Segments": "3",
+        "Order": "\"sorted\"",
+        "Shape": "\"plain\"",
+        "TableDrops": "1",
+        "StateDrops": "1"
+      }
+    },
+    {
+      "name": "a fullRefresh run overlaps, the table is dropped",
+      "constants": {
+        "Runs": "{1, 2, 3}",
+        "FullRefreshRuns": "{2}",
+        "RestartRuns": "{}",
+        "Segments": "3",
+        "Order": "\"sorted\"",
+        "Shape": "\"plain\"",
+        "TableDrops": "1",
+        "StateDrops": "0"
+      }
+    },
+    {
+      "name": "records share the cursor value, the table is dropped",
+      "constants": {
+        "Runs": "{1, 2}",
+        "FullRefreshRuns": "{}",
+        "RestartRuns": "{}",
+        "Segments": "3",
+        "Order": "\"shared\"",
+        "Shape": "\"plain\"",
+        "TableDrops": "1",
+        "StateDrops": "0"
+      }
+    },
+    {
+      "name": "a key is deleted and created again, the table is dropped",
+      "constants": {
+        "Runs": "{1, 2}",
+        "FullRefreshRuns": "{}",
+        "RestartRuns": "{}",
+        "Segments": "3",
+        "Order": "\"sorted\"",
+        "Shape": "\"recreate\"",
+        "TableDrops": "1",
+        "StateDrops": "0"
       }
     },
     {
@@ -150,7 +254,9 @@
         "RestartRuns": "{}",
         "Segments": "2",
         "Order": "\"sorted\"",
-        "Shape": "\"plain\""
+        "Shape": "\"plain\"",
+        "TableDrops": "0",
+        "StateDrops": "0"
       }
     }
   ],
@@ -210,6 +316,21 @@
       "description": "flush does not keep the last operation per key: it upserts every live row, then deletes every deleted key, so a key created again after its deletion in one transaction is lost.",
       "expected": "NoRowMissing",
       "config": "a deleted key is created again"
+    },
+    "skip-foreign-check": {
+      "description": "claimTable writes into a table that has rows when the state has no schema, instead of failing the run.",
+      "expected": "NoWriteOverUnownedRows",
+      "config": "the state is deleted between runs"
+    },
+    "skip-agreement-check": {
+      "description": "claimTable does not compare the plan with the hint, so a run that resumed from the stored cursor writes into a table it recreates.",
+      "expected": "NoCursorRowsInRecreatedTable",
+      "config": "the table is dropped between runs"
+    },
+    "trust-the-state": {
+      "description": "Neither the hint nor the claim observes the table: the stored schema is believed, as before the reconciler.",
+      "expected": "NoRowMissing",
+      "config": "the table is dropped between runs"
     }
   }
 }
