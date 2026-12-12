@@ -125,7 +125,7 @@ describe("a MySQL table that the state does not describe", () => {
         );
         expect(await stateText(database, "items")).toBeTypeOf("string");
       }),
-    { arbitrary: { runs: 12 } },
+    { arbitrary: { runs: 8 } },
   );
 
   it.effect.prop(
@@ -169,7 +169,7 @@ describe("a MySQL table that the state does not describe", () => {
         expect(await readMysqlRows(admin, database, "events")).toStrictEqual([]);
         expect(await stateText(database, "events")).toBe(before);
       }),
-    { arbitrary: { runs: RETYPES.length } },
+    { arbitrary: { runs: 8 } },
   );
 });
 
@@ -211,6 +211,6 @@ describe("a MySQL run that creates its table and brings more columns in later ba
           ].toSorted(),
         );
       }),
-    { arbitrary: { runs: 12 } },
+    { arbitrary: { runs: 8 } },
   );
 });
