@@ -14,16 +14,10 @@ import type { SqlStatement } from "@datatap/sql";
 import { DateTime, Effect, Schema } from "effect";
 
 import { MysqlClient } from "./connection.ts";
-import {
-  databaseExists,
-  datetimeOf,
-  mysqlDialect,
-  storedKeyTypes,
-  storedTypes,
-} from "./dialect.ts";
+import { databaseExists, datetimeOf, mysqlDialect } from "./dialect.ts";
 import { identifier, quote } from "./identifiers.ts";
 import { acquireLock, releaseLock } from "./lock-statements.ts";
-import { firstRow, observation } from "./observation.ts";
+import { firstRow, observation, storedTypeOf } from "./observation.ts";
 import {
   createStage,
   deleteStaged,
@@ -149,10 +143,7 @@ export const mysqlConnection = Effect.gen(function* () {
 
     for (const column of columns) {
       const present = stored.get(identifier(column.name));
-      const expected =
-        table.writeDisposition === "merge" && column.primaryKey
-          ? storedKeyTypes[column.type]
-          : storedTypes[column.type];
+      const expected = storedTypeOf(table, column);
 
       if (present === undefined) {
         yield* run(addColumn(dialect, table, column));
