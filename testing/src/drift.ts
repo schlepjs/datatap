@@ -196,6 +196,45 @@ export const describeDriftCases = (contract: DestinationContract, runs: number) 
     { arbitrary: { runs } },
   );
 
+  it.effect(
+    "sees in a transaction the table and columns that same transaction created, and none after a rollback",
+    () =>
+      withHarness(contract.create, async (harness) => {
+        const signal = new AbortController().signal;
+        const id = { name: "id", type: "bigint", primaryKey: false } as const;
+        const v = { name: "v", type: "bigint", primaryKey: false } as const;
+        const narrow = { name: "items", writeDisposition: "append", columns: [id] } as const;
+        const wide = { name: "items", writeDisposition: "append", columns: [id, v] } as const;
+        const connection = await harness.destination.connect();
+
+        try {
+          expect(await connection.observe(wide, signal)).toStrictEqual({ kind: "absent" });
+
+          const transaction = await connection.begin();
+
+          await transaction.claim("items", signal);
+          expect(await transaction.observe(wide)).toStrictEqual({ kind: "absent" });
+
+          await transaction.applySchemaChanges([{ kind: "create-table", table: narrow }]);
+          expect(await transaction.observe(narrow)).toStrictEqual({ kind: "present", drift: [] });
+          expect(await transaction.observe(wide)).toStrictEqual({
+            kind: "present",
+            drift: [{ kind: "missing", column: "v" }],
+          });
+
+          await transaction.applySchemaChanges([
+            { kind: "add-columns", table: wide, columns: [v] },
+          ]);
+          expect(await transaction.observe(wide)).toStrictEqual({ kind: "present", drift: [] });
+
+          await transaction.rollback();
+          expect(await connection.observe(wide, signal)).toStrictEqual({ kind: "absent" });
+        } finally {
+          await connection.close();
+        }
+      }),
+  );
+
   if (contract.supportsMerge) {
     it.effect("lets a merge resource change its primary key once the table is dropped (#81)", () =>
       withHarness(contract.create, async (harness) => {
