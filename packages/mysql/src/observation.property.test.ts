@@ -60,9 +60,7 @@ const describeScenario = (scenario: Scenario) => {
     ),
     ...scenario.extras.map((name) => ({ name: identifier(name), type: "longtext" })),
   ];
-  const stagedColumns = entries.flatMap(({ column, fate }) =>
-    fate.state === "absent" && fate.staged ? [column] : [],
-  );
+  const stagedColumns = entries.flatMap(({ column, fate }) => (fate.staged ? [column] : []));
   const own: ReadonlyArray<SchemaChange> =
     stagedColumns.length === 0
       ? []
