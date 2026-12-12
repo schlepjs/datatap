@@ -609,3 +609,68 @@ describe("a mysql connection and transaction looking at a table", () => {
     }),
   );
 });
+
+const labels: TableSchema = {
+  name: "labels",
+  writeDisposition: "merge",
+  columns: [
+    { name: "name", type: "text", primaryKey: true },
+    { name: "note", type: "text", primaryKey: false },
+  ],
+};
+
+describe("a mysql commit that applies schema changes to a table that already exists", () => {
+  it.effect("fails on a column retyped since the engine last looked, and keeps the state", () =>
+    Effect.gen(function* () {
+      const database = freshName("retyped_late");
+
+      yield* connected(database, (connection) =>
+        Effect.gen(function* () {
+          yield* Effect.promise(() =>
+            admin.query(`CREATE TABLE ${quoted(database)}.events (id INT)`),
+          );
+
+          const open = yield* connection.begin;
+
+          yield* open.claim("events");
+          yield* open.applySchemaChanges([{ kind: "create-table", table: events }]);
+          yield* open.writeState("events", "state");
+
+          const failure = yield* Effect.flip(open.commit);
+
+          yield* open.rollback;
+
+          expect(String(failure.cause)).toContain(
+            'Column "id" of table "events" is int in MySQL, but datatap needs bigint.',
+          );
+          expect(yield* connection.readState("events")).toBeUndefined();
+        }),
+      );
+    }),
+  );
+
+  it.effect("accepts the types it chose itself, a varchar for a merge key and text otherwise", () =>
+    Effect.gen(function* () {
+      const database = freshName("own_types");
+
+      yield* connected(database, (connection) =>
+        Effect.gen(function* () {
+          yield* Effect.promise(() =>
+            admin.query(
+              `CREATE TABLE ${quoted(database)}.labels (name VARCHAR(255) NOT NULL PRIMARY KEY, note LONGTEXT)`,
+            ),
+          );
+
+          const open = yield* connection.begin;
+
+          yield* open.claim("labels");
+          yield* open.applySchemaChanges([{ kind: "create-table", table: labels }]);
+          yield* open.writeState("labels", "state");
+          yield* open.commit;
+
+          expect(yield* connection.readState("labels")).toBe("state");
+        }),
+      );
+    }),
+  );
+});
