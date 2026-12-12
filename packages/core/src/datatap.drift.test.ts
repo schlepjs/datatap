@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { datatap } from "./datatap.ts";
-import { failureOf, observing, seed, storedState, tableRows } from "./drift.test-utils.ts";
+import type { SchemaChange } from "./destination.ts";
+import {
+  failureOf,
+  observing,
+  recordingChanges,
+  seed,
+  storedState,
+  tableRows,
+} from "./drift.test-utils.ts";
 import { memory } from "./memory.ts";
 import { position } from "./position.ts";
 import { resource } from "./resource.ts";
@@ -193,8 +201,9 @@ describe("a table that lost columns datatap recorded", () => {
     ["a fullRefresh run", {}, { fullRefresh: true }],
   ])("adds the columns back and loads, in %s", async (_name, options, runOptions) => {
     const destination = await lacking();
+    const applied: Array<SchemaChange> = [];
 
-    const result = await datatap({ destination }).run(
+    const result = await datatap({ destination: recordingChanges(destination, applied) }).run(
       resource("items", { ...options, load: () => [{ id: 1, name: "ada", age: 36 }] }),
       runOptions,
     );
@@ -209,13 +218,11 @@ describe("a table that lost columns datatap recorded", () => {
         : [],
     ).toStrictEqual([["name", "age"]]);
     expect(tableRows(destination, "items")).toStrictEqual([{ id: 1, name: "ada", age: 36 }]);
-
-    const connection = await destination.connect();
-
     expect(
-      await connection.observe(tableOf(["id", "name", "age"]), new AbortController().signal),
-    ).toStrictEqual({ kind: "present", drift: [] });
-    await connection.close();
+      applied.map((change) =>
+        change.kind === "add-columns" ? change.columns.map(({ name }) => name) : change.kind,
+      ),
+    ).toStrictEqual([["name", "age"]]);
   });
 });
 

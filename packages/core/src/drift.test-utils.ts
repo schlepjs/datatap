@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 
-import type { Destination, DestinationTransaction, Row } from "./destination.ts";
+import type { Destination, DestinationTransaction, Row, SchemaChange } from "./destination.ts";
 import type { MemoryDestination } from "./memory.ts";
 import type { ObservedTable } from "./observed.ts";
 import { RunError } from "./run-error.ts";
@@ -74,6 +74,32 @@ export const observing = (
           ...transaction,
           observe: async (expected) =>
             answer(await transaction.observe(expected), expected, "claim"),
+        };
+      },
+    };
+  },
+});
+
+export const recordingChanges = (
+  inner: Destination,
+  applied: Array<SchemaChange>,
+): Destination => ({
+  name: inner.name,
+  classify: inner.classify,
+  connect: async () => {
+    const connection = await inner.connect();
+
+    return {
+      ...connection,
+      begin: async (): Promise<DestinationTransaction> => {
+        const transaction = await connection.begin();
+
+        return {
+          ...transaction,
+          applySchemaChanges: async (changes) => {
+            applied.push(...changes);
+            await transaction.applySchemaChanges(changes);
+          },
         };
       },
     };
