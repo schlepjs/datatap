@@ -1,9 +1,11 @@
 import type { Row } from "@datatap/core";
+import { createTable } from "@datatap/sql";
 import { describeDestinationContract } from "@datatap/testing";
 import { DuckDBInstance } from "@duckdb/node-api";
 import type { DuckDBConnection } from "@duckdb/node-api";
 import { Predicate, Schema } from "effect";
 
+import { duckdbDialect } from "./dialect.ts";
 import { duckdb } from "./duckdb.ts";
 import { select } from "./duckdb.test-utils.ts";
 
@@ -72,11 +74,28 @@ const readDuckDbTimestampColumn = async (
   };
 };
 
+const handMade = (
+  table: string,
+  columns: ReadonlyArray<string>,
+  primaryKey: ReadonlyArray<string>,
+) =>
+  createTable(duckdbDialect, {
+    name: table,
+    writeDisposition: primaryKey.length > 0 ? "merge" : "append",
+    columns: columns.map((name) => ({
+      name,
+      type: "bigint",
+      primaryKey: primaryKey.includes(name),
+    })),
+  }).sql;
+
 describeDestinationContract({
   name: "duckdb",
   supportsMerge: true,
   supportsDelete: true,
-  runs: { differential: 20, text: 35, int64: 16, timestamp: 33 },
+  supportsDrift: true,
+  supportsHandEdits: true,
+  runs: { differential: 20, text: 35, int64: 16, timestamp: 33, drift: 15 },
   create: async () => {
     const instance = await DuckDBInstance.create(":memory:");
     const connection = await instance.connect();
@@ -89,6 +108,18 @@ describeDestinationContract({
           (row) => decodeString(row["table_name"]),
         ),
       readTimestampColumn: (table, column) => readDuckDbTimestampColumn(connection, table, column),
+      dropTable: async (table) => {
+        await connection.run(`DROP TABLE "${table}"`);
+      },
+      dropState: async (table) => {
+        await connection.run("DELETE FROM _datatap_state WHERE table_name = ?", [table]);
+      },
+      createTable: async (table, columns, primaryKey) => {
+        await connection.run(handMade(table, columns, primaryKey));
+      },
+      dropColumn: async (table, column) => {
+        await connection.run(`ALTER TABLE "${table}" DROP COLUMN "${column}"`);
+      },
       close: async () => {
         connection.closeSync();
         instance.closeSync();

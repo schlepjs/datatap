@@ -1,5 +1,6 @@
 import { datatap, resource } from "@datatap/core";
 import type { Row } from "@datatap/core";
+import { createTable } from "@datatap/sql";
 import { describeDestinationContract } from "@datatap/testing";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
@@ -8,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import { sqliteDialect } from "./dialect.ts";
 import { sqlite } from "./sqlite.ts";
 
 const intBetween = (minimum: number, maximum: number) =>
@@ -128,11 +130,28 @@ const readSqliteTimestampColumn = (database: DatabaseSync, table: string, column
   return { isTimestamp, values, orderedValues };
 };
 
+const handMade = (
+  table: string,
+  columns: ReadonlyArray<string>,
+  primaryKey: ReadonlyArray<string>,
+) =>
+  createTable(sqliteDialect, {
+    name: table,
+    writeDisposition: primaryKey.length > 0 ? "merge" : "append",
+    columns: columns.map((name) => ({
+      name,
+      type: "bigint",
+      primaryKey: primaryKey.includes(name),
+    })),
+  }).sql;
+
 describeDestinationContract({
   name: "sqlite",
   supportsMerge: true,
   supportsDelete: true,
-  runs: { differential: 40, text: 60, int64: 100, timestamp: 150 },
+  supportsDrift: true,
+  supportsHandEdits: true,
+  runs: { differential: 40, text: 60, int64: 100, timestamp: 150, drift: 20 },
   create: async () => {
     const database = new DatabaseSync(":memory:");
 
@@ -146,6 +165,18 @@ describeDestinationContract({
           .map((row) => String(row["table_name"])),
       readTimestampColumn: async (table, column) =>
         readSqliteTimestampColumn(database, table, column),
+      dropTable: async (table) => {
+        database.exec(`DROP TABLE "${table}"`);
+      },
+      dropState: async (table) => {
+        database.prepare("DELETE FROM _datatap_state WHERE table_name = ?").run(table);
+      },
+      createTable: async (table, columns, primaryKey) => {
+        database.exec(handMade(table, columns, primaryKey));
+      },
+      dropColumn: async (table, column) => {
+        database.exec(`ALTER TABLE "${table}" DROP COLUMN "${column}"`);
+      },
       close: async () => {
         database.close();
       },

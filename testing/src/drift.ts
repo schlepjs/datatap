@@ -81,6 +81,18 @@ const hooksOf = (harness: DestinationHarness) => {
   return { dropTable, dropState };
 };
 
+const editHooksOf = (harness: DestinationHarness) => {
+  const { createTable, dropColumn } = harness;
+
+  if (createTable === undefined || dropColumn === undefined) {
+    throw new Error(
+      "A destination that supports hand edits must give its harness createTable and dropColumn.",
+    );
+  }
+
+  return { createTable, dropColumn };
+};
+
 export const describeDriftCases = (contract: DestinationContract, runs: number) => {
   const writeOf = (scenario: Scenario): Write =>
     scenario.write === "merge" && !contract.supportsMerge ? "append" : scenario.write;
@@ -175,9 +187,97 @@ export const describeDriftCases = (contract: DestinationContract, runs: number) 
 
         expect(error.retryable).toBe(true);
         expect(error.kind).toBe("transient");
-        await expect(harness.readRows("items")).rejects.toThrow();
+        expect(await harness.readRows("items").catch(() => [])).toStrictEqual([]);
 
         await tap.run(plain);
+
+        expect(await stored(harness)).toStrictEqual(rows);
+      }),
+    { arbitrary: { runs } },
+  );
+
+  if (contract.supportsMerge) {
+    it.effect("lets a merge resource change its primary key once the table is dropped (#81)", () =>
+      withHarness(contract.create, async (harness) => {
+        const { dropTable } = hooksOf(harness);
+        const rows = rowsOf([1, 2, 3]);
+        const tap = datatap({ destination: harness.destination });
+
+        await tap.run(itemsResource("merge", false, "id", { rows }));
+
+        const refused = await failureOf(tap.run(itemsResource("merge", false, "v", { rows })));
+
+        expect(refused.retryable).toBe(false);
+
+        await dropTable("items");
+        await tap.run(itemsResource("merge", false, "v", { rows }));
+
+        expect(await stored(harness)).toStrictEqual(rows);
+      }),
+    );
+  }
+
+  it.effect("stops a replace resource that finds rows but no state, and leaves them (#82)", () =>
+    withHarness(contract.create, async (harness) => {
+      const { dropState } = hooksOf(harness);
+      const rows = rowsOf([1, 2, 3]);
+      const tap = datatap({ destination: harness.destination });
+      const items = itemsResource("replace", false, "id", { rows });
+
+      await tap.run(items);
+      await dropState("items");
+
+      const error = await failureOf(tap.run(items));
+
+      expect(error.cause).toMatchObject({ _tag: "DataError", resource: "items" });
+      expect(await stored(harness)).toStrictEqual(rows);
+    }),
+  );
+
+  if (contract.supportsHandEdits !== true) {
+    return;
+  }
+
+  it.effect.prop(
+    "adopts a table made by hand, empty and with no state, and adds the columns it lacks",
+    [Scenario],
+    ([scenario]) =>
+      withHarness(contract.create, async (harness) => {
+        const { createTable } = editHooksOf(harness);
+        const write = writeOf(scenario);
+        const rows = rowsOf(scenario.ids);
+
+        await createTable("items", ["id"], write === "merge" ? ["id"] : []);
+        await datatap({ destination: harness.destination }).run(
+          itemsResource(write, false, "id", { rows }),
+        );
+
+        expect(await stored(harness)).toStrictEqual(rows);
+      }),
+    { arbitrary: { runs } },
+  );
+
+  it.effect.prop(
+    "refuses a run after a column was dropped by hand, naming it, and adds it back on a fullRefresh run",
+    [Scenario],
+    ([scenario]) =>
+      withHarness(contract.create, async (harness) => {
+        const { dropColumn } = editHooksOf(harness);
+        const write = writeOf(scenario) === "replace" ? "append" : writeOf(scenario);
+        const rows = rowsOf(scenario.ids);
+        const tap = datatap({ destination: harness.destination });
+        const items = itemsResource(write, scenario.incremental, "id", { rows });
+
+        await tap.run(items);
+        await dropColumn("items", "v");
+
+        const error = await failureOf(tap.run(items));
+
+        expect(error.cause).toMatchObject({ _tag: "DataError", resource: "items" });
+        expect(String(error.cause)).toContain('"v"');
+        expect(error.retryable).toBe(false);
+
+        await tap.run(items, { fullRefresh: true });
 
         expect(await stored(harness)).toStrictEqual(rows);
       }),

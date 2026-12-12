@@ -1,11 +1,13 @@
 import { datatap, resource, RunError } from "@datatap/core";
 import type { Row } from "@datatap/core";
+import { createTable } from "@datatap/sql";
 import { describeDestinationContract } from "@datatap/testing";
 import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest";
 import { Effect, Predicate, Schema } from "effect";
 import { Pool } from "pg";
 import { inject } from "vite-plus/test";
 
+import { postgresDialect } from "./dialect.ts";
 import { statuses } from "./locks.test-utils.ts";
 import { postgres } from "./postgres.ts";
 
@@ -131,7 +133,9 @@ describe("postgres conformance", () => {
     name: "postgres",
     supportsMerge: true,
     supportsDelete: true,
-    runs: { differential: 15, text: 20, int64: 20, timestamp: 40 },
+    supportsDrift: true,
+    supportsHandEdits: true,
+    runs: { differential: 15, text: 20, int64: 20, timestamp: 40, drift: 10 },
     create: async () => {
       const shared = requirePool();
       const schema = freshName("contract");
@@ -148,6 +152,31 @@ describe("postgres conformance", () => {
         },
         readTimestampColumn: (table, column) =>
           readPostgresTimestampColumn(shared, schema, table, column),
+        dropTable: async (table) => {
+          await shared.query(`DROP TABLE "${schema}"."${table}"`);
+        },
+        dropState: async (table) => {
+          await shared.query(`DELETE FROM "${schema}"."_datatap_state" WHERE table_name = $1`, [
+            table,
+          ]);
+        },
+        createTable: async (table, columns, primaryKey) => {
+          await shared.query(`CREATE SCHEMA IF NOT EXISTS "${schema}"`);
+          await shared.query(
+            createTable(postgresDialect(schema), {
+              name: table,
+              writeDisposition: primaryKey.length > 0 ? "merge" : "append",
+              columns: columns.map((name) => ({
+                name,
+                type: "bigint",
+                primaryKey: primaryKey.includes(name),
+              })),
+            }).sql,
+          );
+        },
+        dropColumn: async (table, column) => {
+          await shared.query(`ALTER TABLE "${schema}"."${table}" DROP COLUMN "${column}"`);
+        },
       };
     },
   });

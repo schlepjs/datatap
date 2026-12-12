@@ -16,6 +16,12 @@ export interface DestinationHarness {
   readonly readTimestampColumn?: (table: string, column: string) => Promise<TimestampColumnReading>;
   readonly dropTable?: (table: string) => Promise<void>;
   readonly dropState?: (table: string) => Promise<void>;
+  readonly createTable?: (
+    table: string,
+    columns: ReadonlyArray<string>,
+    primaryKey: ReadonlyArray<string>,
+  ) => Promise<void>;
+  readonly dropColumn?: (table: string, column: string) => Promise<void>;
   readonly close?: () => Promise<void>;
 }
 
@@ -32,6 +38,7 @@ export interface DestinationContract {
   readonly supportsMerge: boolean;
   readonly supportsDelete?: boolean;
   readonly supportsDrift?: boolean;
+  readonly supportsHandEdits?: boolean;
   readonly rowIdentity?: RowIdentity;
   readonly runs?: ContractRuns;
   readonly create: () => Promise<DestinationHarness>;
