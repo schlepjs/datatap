@@ -17,6 +17,7 @@ export const { positionals, values: options } = parseArgs({
     retire: { type: "string", default: "0" },
     revive: { type: "string", default: "0" },
     deletes: { type: "boolean", default: false },
+    "order-key": { type: "string" },
     "fail-notes-of": { type: "string" },
     "gate-notes": { type: "string" },
     notes: { type: "boolean", default: false },

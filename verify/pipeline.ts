@@ -150,7 +150,7 @@ const run = async () => {
     });
     const orders = shop.resource("orders", {
       write: "merge",
-      primaryKey: "id",
+      primaryKey: options["order-key"] === undefined ? "id" : options["order-key"].split(","),
       cursor,
       deleted: options.deletes ? (row) => row["deleted"] === true : undefined,
     });
@@ -434,6 +434,18 @@ if (command === "serve") {
 
     await dropIdleTransactions(options);
   }
+} else if (command === "edit") {
+  const { edit, isEditAction } = await import("./drift/edit.ts");
+  const [, action, table] = positionals;
+
+  if (!isEditAction(action) || table === undefined) {
+    console.error(
+      "Usage: edit drop-table|drop-state|create-table TABLE (--sqlite FILE | --postgres URL | --duckdb FILE | --mysql URL | --clickhouse URL)",
+    );
+    process.exit(2);
+  }
+
+  await edit(action, table);
 } else if (command === "hold-commits") {
   const { holdCommits } = await import("./hold-commits.ts");
 
@@ -454,7 +466,7 @@ if (command === "serve") {
   await createBucket(options);
 } else {
   console.error(
-    "Usage: node verify/pipeline.ts serve|run|seed-source|dump|check|wait-blocked|drop-idle|hold-commits|hold-moves|create-database|create-bucket|runtime [options]",
+    "Usage: node verify/pipeline.ts serve|run|seed-source|dump|check|edit|wait-blocked|drop-idle|hold-commits|hold-moves|create-database|create-bucket|runtime [options]",
   );
   process.exitCode = 2;
 }
