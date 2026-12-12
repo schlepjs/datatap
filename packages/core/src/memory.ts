@@ -1,4 +1,5 @@
 import type { Destination, DestinationTransaction, Row, SchemaChange } from "./destination.ts";
+import type { ObservedTable } from "./observed.ts";
 import { primaryKeyOf } from "./engine/fingerprint.ts";
 import type { TableSchema } from "./schema/types.ts";
 
@@ -8,14 +9,36 @@ interface StoredTable {
 }
 
 interface Snapshot {
-  readonly tables: ReadonlyMap<string, StoredTable>;
-  readonly states: ReadonlyMap<string, string>;
+  readonly tables: Map<string, StoredTable>;
+  readonly states: Map<string, string>;
 }
 
 export interface MemoryDestination extends Destination {
   readonly tables: () => ReadonlyArray<TableSchema>;
   readonly rows: (table: string) => ReadonlyArray<Row>;
+  readonly dropTable: (name: string) => void;
+  readonly dropState: (name: string) => void;
 }
+
+const observeIn = (
+  tables: ReadonlyMap<string, StoredTable>,
+  expected: TableSchema,
+): ObservedTable => {
+  const stored = tables.get(expected.name);
+
+  if (stored === undefined) {
+    return { kind: "absent" };
+  }
+
+  const present = new Set(stored.schema.columns.map(({ name }) => name));
+
+  return {
+    kind: "present",
+    drift: expected.columns
+      .filter(({ name }) => !present.has(name))
+      .map(({ name }) => ({ kind: "missing", column: name })),
+  };
+};
 
 const applyChange = (tables: Map<string, StoredTable>, change: SchemaChange) => {
   if (change.kind === "create-table" && tables.has(change.table.name)) {
@@ -44,21 +67,21 @@ interface WorkingTable {
 
 export const memory = (): MemoryDestination => {
   let committed: Snapshot = { tables: new Map(), states: new Map() };
-  let open = false;
+  let open: (Snapshot & { readonly working: Map<string, WorkingTable> }) | undefined;
 
   const begin = (): DestinationTransaction => {
-    if (open) {
+    if (open !== undefined) {
       throw new Error("The memory destination supports one open transaction at a time.");
     }
-
-    open = true;
 
     const tables = new Map(committed.tables);
     const states = new Map(committed.states);
     const working = new Map<string, WorkingTable>();
     const finish = () => {
-      open = false;
+      open = undefined;
     };
+
+    open = { tables, states, working };
 
     const workingTable = (schema: TableSchema) => {
       const table = working.get(schema.name) ?? {
@@ -74,8 +97,8 @@ export const memory = (): MemoryDestination => {
 
     return {
       claim: async (table) => states.get(table),
-      observe: async () => ({ kind: "in-state" }),
-      hasRows: async () => false,
+      observe: async (expected) => observeIn(tables, expected),
+      hasRows: async (table) => (tables.get(table)?.rows.length ?? 0) > 0,
       applySchemaChanges: async (changes) => {
         for (const change of changes) {
           applyChange(tables, change);
@@ -141,10 +164,23 @@ export const memory = (): MemoryDestination => {
     name: "memory",
     connect: async () => ({
       readState: async (table) => committed.states.get(table),
-      observe: async () => ({ kind: "in-state" }),
+      observe: async (expected) => observeIn(committed.tables, expected),
       begin: async () => begin(),
       close: async () => {},
     }),
+    dropTable: (name) => {
+      requireTable(committed.tables, name);
+      committed.tables.delete(name);
+      open?.tables.delete(name);
+      open?.working.delete(name);
+    },
+    dropState: (name) => {
+      if (!committed.states.delete(name)) {
+        throw new Error(`Table "${name}" has no state.`);
+      }
+
+      open?.states.delete(name);
+    },
     tables: () => [...committed.tables.values()].map(({ schema }) => schema),
     rows: (table) => {
       const stored = requireTable(committed.tables, table);
