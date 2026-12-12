@@ -68,6 +68,15 @@ describe("attempt", () => {
   );
 });
 
+describe("the answers of a destination that cannot look at its table", () => {
+  it.effect("trusts the state and holds no rows", () =>
+    Effect.gen(function* () {
+      expect(yield* observeInState(emptyTable)).toStrictEqual({ kind: "in-state" });
+      expect(yield* hasNoRows("t")).toBe(false);
+    }),
+  );
+});
+
 describe("fromEffect", () => {
   it.effect("forwards a transaction's delete, bound to the transaction", () =>
     Effect.gen(function* () {

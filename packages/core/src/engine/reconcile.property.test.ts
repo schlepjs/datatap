@@ -190,6 +190,18 @@ describe("reconcile", () => {
   );
 
   it.prop(
+    "says column for one lost column and columns for several, then lists them in order",
+    [Facts, Stored, MissingOnly],
+    ([facts, stored, observed]) => {
+      const plan = reconcile({ ...facts, stored, observed, emptiesTable: false });
+      const names = observed.drift.map(({ column }) => `"${column}"`).join(", ");
+      const noun = observed.drift.length === 1 ? "column" : "columns";
+
+      expect(plan.kind === "fail" ? plan.message : "").toContain(`lost the ${noun} ${names} that`);
+    },
+  );
+
+  it.prop(
     "fails on a wrong type however the run writes, and names the column, the type found and the type needed",
     [Facts, Stored, Present],
     ([facts, stored, observed]) => {

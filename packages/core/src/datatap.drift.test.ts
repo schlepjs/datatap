@@ -209,6 +209,13 @@ describe("a table that lost columns datatap recorded", () => {
         : [],
     ).toStrictEqual([["name", "age"]]);
     expect(tableRows(destination, "items")).toStrictEqual([{ id: 1, name: "ada", age: 36 }]);
+
+    const connection = await destination.connect();
+
+    expect(
+      await connection.observe(tableOf(["id", "name", "age"]), new AbortController().signal),
+    ).toStrictEqual({ kind: "present", drift: [] });
+    await connection.close();
   });
 });
 

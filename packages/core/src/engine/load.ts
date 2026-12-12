@@ -226,9 +226,8 @@ export const loadResource = Effect.fn("loadResource")(function* (
       const current = plan.kind === "recreate" ? EMPTY_STATE : stored;
 
       if (current.schema !== undefined) {
-        const addBack = new Set(plan.kind === "sync" ? plan.addBack : []);
-
-        if (addBack.size > 0) {
+        if (plan.kind === "sync" && plan.addBack.length > 0) {
+          const addBack = new Set(plan.addBack);
           const restored: SchemaChange = {
             kind: "add-columns",
             table: current.schema,

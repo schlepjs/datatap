@@ -1,3 +1,5 @@
+import { Array as Arr, Result } from "effect";
+
 import type { SchemaChange } from "../destination.ts";
 import type { ColumnDrift, ObservedTable } from "../observed.ts";
 import type { TableSchema } from "../schema/types.ts";
@@ -26,15 +28,17 @@ const fail = (message: string, hint: string) => ({ kind: "fail", message, hint }
 
 const quoted = (names: ReadonlyArray<string>) => names.map((name) => `"${name}"`).join(", ");
 
-const missingOf = (drift: ReadonlyArray<ColumnDrift>) =>
-  drift.flatMap((entry) => (entry.kind === "missing" ? [entry.column] : []));
+type Missing = Extract<ColumnDrift, { readonly kind: "missing" }>;
+type WrongType = Exclude<ColumnDrift, Missing>;
 
-const wrongTypesOf = (drift: ReadonlyArray<ColumnDrift>) =>
-  drift.flatMap((entry) => (entry.kind === "wrong-type" ? [entry] : []));
+const separate = (drift: ReadonlyArray<ColumnDrift>) =>
+  Arr.partition(drift, (entry) =>
+    entry.kind === "missing" ? Result.succeed<Missing>(entry) : Result.fail<WrongType>(entry),
+  );
 
-const wrongTypeFailure = (table: string, drift: ReadonlyArray<ColumnDrift>) =>
+const wrongTypeFailure = (table: string, wrongTypes: ReadonlyArray<WrongType>) =>
   fail(
-    wrongTypesOf(drift)
+    wrongTypes
       .map(
         ({ column, found, needed }) =>
           `Column "${column}" of table "${table}" has type ${found}, but datatap needs ${needed}.`,
@@ -61,11 +65,13 @@ export const reconcile = ({ table, stored, observed, hasRows, emptiesTable }: Fa
       : { kind: "adopt" };
   }
 
-  if (wrongTypesOf(observed.drift).length > 0) {
-    return wrongTypeFailure(table, observed.drift);
+  const [missing, wrongTypes] = separate(observed.drift);
+
+  if (wrongTypes.length > 0) {
+    return wrongTypeFailure(table, wrongTypes);
   }
 
-  const addBack = missingOf(observed.drift);
+  const addBack = missing.map(({ column }) => column);
 
   if (addBack.length === 0 || emptiesTable) {
     return { kind: "sync", addBack };
@@ -103,13 +109,14 @@ export const applicable = (
   const introduced = new Set(
     changes.flatMap((change) => introducedBy(change).map(({ name }) => name)),
   );
-  const wrong = wrongTypesOf(observed.drift).filter(({ column }) => introduced.has(column));
+  const [missingEntries, wrongTypes] = separate(observed.drift);
+  const wrong = wrongTypes.filter(({ column }) => introduced.has(column));
 
   if (wrong.length > 0) {
     return wrongTypeFailure(table, wrong);
   }
 
-  const missing = new Set(missingOf(observed.drift));
+  const missing = new Set(missingEntries.map(({ column }) => column));
 
   return {
     kind: "apply",
