@@ -1,5 +1,5 @@
 import type { Row, SchemaChange, TableSchema } from "@datatap/core";
-import { DriverError, hasNoRows, observeInState } from "@datatap/core/internal";
+import { DriverError } from "@datatap/core/internal";
 import type { EffectConnection, EffectTransaction } from "@datatap/core/internal";
 import {
   addColumn,
@@ -23,6 +23,7 @@ import {
 } from "./dialect.ts";
 import { identifier, quote } from "./identifiers.ts";
 import { acquireLock, releaseLock } from "./lock-statements.ts";
+import { firstRow, observation } from "./observation.ts";
 import {
   createStage,
   deleteStaged,
@@ -125,6 +126,12 @@ export const mysqlConnection = Effect.gen(function* () {
     ask(readState(dialect, table)).pipe(
       Effect.flatMap(decodeStateRows),
       Effect.map((rows) => rows[0]?.state),
+    );
+
+  const observeTable = (expected: TableSchema, staged: ReadonlyArray<SchemaChange>) =>
+    ask(listColumns(database, expected.name)).pipe(
+      Effect.flatMap(decodeColumns),
+      Effect.map((real) => observation(expected, real, staged)),
     );
 
   const ensureColumns = Effect.fnUntraced(function* (change: SchemaChange) {
@@ -300,8 +307,10 @@ export const mysqlConnection = Effect.gen(function* () {
         Effect.suspend(() => (phase.kind === "idle" ? acquire(table) : Effect.void)).pipe(
           Effect.andThen(storedState(table)),
         ),
-      observe: observeInState,
-      hasRows: hasNoRows,
+      observe: (expected) =>
+        Effect.suspend(() => observeTable(expected, phase.kind === "claimed" ? phase.changes : [])),
+      hasRows: (table) =>
+        ask(firstRow(dialect, table)).pipe(Effect.map(({ length }) => length > 0)),
       applySchemaChanges: (changes) =>
         update((open) => ({ ...open, changes: [...open.changes, ...changes] })),
       truncate: (table) => update((open) => ({ ...open, emptied: table })),
@@ -327,7 +336,7 @@ export const mysqlConnection = Effect.gen(function* () {
 
   const connection: EffectConnection = {
     readState: storedState,
-    observe: observeInState,
+    observe: (expected) => observeTable(expected, []),
     begin: Effect.sync(transaction),
   };
 
