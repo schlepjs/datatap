@@ -12,8 +12,8 @@ import {
   freshName,
   quoted,
   readbackPool,
-  readMysqlRows,
   readStateTables,
+  readTableRows,
   readTimestampColumn,
   select,
   withPool,
@@ -61,17 +61,27 @@ describe("mysql conformance", () => {
     name: "mysql",
     supportsMerge: true,
     supportsDelete: true,
-    runs: { differential: 15, text: 20, int64: 20, timestamp: 40 },
+    supportsDrift: true,
+    runs: { differential: 15, text: 20, int64: 20, timestamp: 40, drift: 10 },
     create: async () => {
       const shared = requirePool();
       const database = freshName("contract");
 
       return {
         destination: mysql({ uri: mysqlUrl, database }),
-        readRows: (table) => readMysqlRows(shared, database, table),
+        readRows: (table) => readTableRows(shared, database, table),
         readStateTables: () => readStateTables(shared, database),
         readTimestampColumn: (table, column) =>
           readTimestampColumn(shared, database, table, column),
+        dropTable: async (table) => {
+          await shared.query(`DROP TABLE ${quoted(database)}.${quoted(table)}`);
+        },
+        dropState: async (table) => {
+          await shared.query(
+            `DELETE FROM ${quoted(database)}.\`_datatap_state\` WHERE table_name = ?`,
+            [table],
+          );
+        },
       };
     },
   });

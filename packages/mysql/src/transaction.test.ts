@@ -107,12 +107,14 @@ const idsOf = (database: string) =>
   );
 
 describe("a mysql transaction", () => {
-  it.effect("refuses to change or write a table before it has claimed one", () =>
+  it.effect("refuses to look at, change or write a table before it has claimed one", () =>
     connected(freshName("unclaimed"), (connection) =>
       Effect.gen(function* () {
         const open = yield* connection.begin;
         const failures = yield* Effect.forEach(
           [
+            open.observe(events),
+            open.hasRows("events"),
             open.applySchemaChanges([{ kind: "create-table", table: events }]),
             open.truncate(events),
             open.insert(events, [{ id: 1 }]),
@@ -125,7 +127,7 @@ describe("a mysql transaction", () => {
 
         expect(failures.map((failure) => failure.cause)).toStrictEqual(
           failures.map(
-            () => new Error("A MySQL transaction writes only after it claims its table."),
+            () => new Error("A MySQL transaction works on its table only after it claims it."),
           ),
         );
       }),
@@ -421,4 +423,346 @@ describe("a mysql transaction", () => {
       }),
     );
   });
+});
+
+const wider: TableSchema = {
+  ...events,
+  columns: [...events.columns, { name: "title", type: "text", primaryKey: false }],
+};
+
+const retyped: TableSchema = {
+  ...events,
+  columns: [{ name: "id", type: "text", primaryKey: false }],
+};
+
+const LONG = "c".repeat(70);
+
+const longNamed = (columns: ReadonlyArray<string>): TableSchema => ({
+  name: `t${LONG}`,
+  writeDisposition: "append",
+  columns: columns.map((name) => ({ name, type: "bigint", primaryKey: false })),
+});
+
+const created = (open: EffectTransaction, table: TableSchema) =>
+  Effect.gen(function* () {
+    yield* open.claim(table.name);
+    yield* open.applySchemaChanges([{ kind: "create-table", table }]);
+    yield* open.commit;
+  });
+
+describe("a mysql connection and transaction looking at a table", () => {
+  it.effect(
+    "tell on the connection, without a lock, whether the table is absent, whole, short of a column or retyped",
+    () =>
+      Effect.gen(function* () {
+        const database = freshName("observed");
+
+        yield* connected(database, (connection) =>
+          Effect.gen(function* () {
+            const absent = yield* connection.observe(events);
+            const lockedByLooking = yield* holdsEventsLock(database);
+
+            yield* created(yield* connection.begin, events);
+
+            expect({
+              absent,
+              lockedByLooking,
+              whole: yield* connection.observe(events),
+              short: yield* connection.observe(wider),
+              retyped: yield* connection.observe(retyped),
+            }).toStrictEqual({
+              absent: { kind: "absent" },
+              lockedByLooking: false,
+              whole: { kind: "present", drift: [] },
+              short: { kind: "present", drift: [{ kind: "missing", column: "title" }] },
+              retyped: {
+                kind: "present",
+                drift: [{ kind: "wrong-type", column: "id", found: "bigint", needed: "longtext" }],
+              },
+            });
+          }),
+        );
+      }),
+  );
+
+  it.effect("answers absent instead of failing when the database is gone", () =>
+    Effect.gen(function* () {
+      const database = freshName("no_database");
+
+      yield* connected(database, (connection) =>
+        Effect.gen(function* () {
+          yield* Effect.promise(() => admin.query(`DROP DATABASE ${quoted(database)}`));
+
+          expect(yield* connection.observe(events)).toStrictEqual({ kind: "absent" });
+        }),
+      );
+    }),
+  );
+
+  it.effect("compares the names MySQL stores and answers with the names it was asked about", () =>
+    Effect.gen(function* () {
+      const database = freshName("long_names");
+
+      yield* connected(database, (connection) =>
+        Effect.gen(function* () {
+          yield* created(yield* connection.begin, longNamed([LONG]));
+
+          expect({
+            whole: yield* connection.observe(longNamed([LONG])),
+            short: yield* connection.observe(longNamed([LONG, `${LONG}2`])),
+          }).toStrictEqual({
+            whole: { kind: "present", drift: [] },
+            short: { kind: "present", drift: [{ kind: "missing", column: `${LONG}2` }] },
+          });
+        }),
+      );
+    }),
+  );
+
+  it.effect(
+    "counts the table and the columns it has staged as there, though nothing is created",
+    () =>
+      Effect.gen(function* () {
+        const database = freshName("staged_table");
+
+        yield* connected(database, (connection) =>
+          Effect.gen(function* () {
+            const open = yield* connection.begin;
+
+            yield* open.claim("events");
+
+            const first = yield* open.observe(events);
+
+            yield* open.applySchemaChanges([{ kind: "create-table", table: events }]);
+
+            const created = yield* open.observe(events);
+            const wanting = yield* open.observe(wider);
+
+            yield* open.applySchemaChanges([
+              {
+                kind: "add-columns",
+                table: wider,
+                columns: [{ name: "title", type: "text", primaryKey: false }],
+              },
+            ]);
+
+            const grown = yield* open.observe(wider);
+            const real = yield* tablesOf(database);
+
+            yield* open.commit;
+
+            expect({
+              first,
+              created,
+              wanting,
+              grown,
+              real,
+              after: yield* tablesOf(database),
+            }).toStrictEqual({
+              first: { kind: "absent" },
+              created: { kind: "present", drift: [] },
+              wanting: { kind: "present", drift: [{ kind: "missing", column: "title" }] },
+              grown: { kind: "present", drift: [] },
+              real: ["_datatap_state"],
+              after: ["_datatap_state", "events"],
+            });
+          }),
+        );
+      }),
+  );
+
+  it.effect("tells whether the real table holds a row, not what it has staged", () =>
+    Effect.gen(function* () {
+      const database = freshName("rows");
+
+      yield* connected(database, (connection) =>
+        Effect.gen(function* () {
+          yield* created(yield* connection.begin, events);
+
+          const open = yield* connection.begin;
+
+          yield* open.claim("events");
+
+          const empty = yield* open.hasRows("events");
+
+          yield* open.insert(events, [{ id: 1 }]);
+
+          const stagedOnly = yield* open.hasRows("events");
+
+          yield* open.commit;
+
+          const next = yield* connection.begin;
+
+          yield* next.claim("events");
+
+          const committed = yield* next.hasRows("events");
+
+          yield* next.rollback;
+
+          expect({ empty, stagedOnly, committed }).toStrictEqual({
+            empty: false,
+            stagedOnly: false,
+            committed: true,
+          });
+        }),
+      );
+    }),
+  );
+});
+
+const labels: TableSchema = {
+  name: "labels",
+  writeDisposition: "merge",
+  columns: [
+    { name: "name", type: "text", primaryKey: true },
+    { name: "note", type: "text", primaryKey: false },
+  ],
+};
+
+describe("a mysql commit that applies schema changes to a table that already exists", () => {
+  it.effect("fails on a column retyped since the engine last looked, and keeps the state", () =>
+    Effect.gen(function* () {
+      const database = freshName("retyped_late");
+
+      yield* connected(database, (connection) =>
+        Effect.gen(function* () {
+          yield* Effect.promise(() =>
+            admin.query(`CREATE TABLE ${quoted(database)}.events (id INT)`),
+          );
+
+          const open = yield* connection.begin;
+
+          yield* open.claim("events");
+          yield* open.applySchemaChanges([{ kind: "create-table", table: events }]);
+          yield* open.writeState("events", "state");
+
+          const failure = yield* Effect.flip(open.commit);
+
+          yield* open.rollback;
+
+          expect(String(failure.cause)).toContain(
+            'Column "id" of table "events" is int in MySQL, but datatap needs bigint.',
+          );
+          expect(yield* connection.readState("events")).toBeUndefined();
+        }),
+      );
+    }),
+  );
+
+  it.effect("accepts the types it chose itself, a varchar for a merge key and text otherwise", () =>
+    Effect.gen(function* () {
+      const database = freshName("own_types");
+
+      yield* connected(database, (connection) =>
+        Effect.gen(function* () {
+          yield* Effect.promise(() =>
+            admin.query(
+              `CREATE TABLE ${quoted(database)}.labels (name VARCHAR(255) NOT NULL PRIMARY KEY, note LONGTEXT)`,
+            ),
+          );
+
+          const open = yield* connection.begin;
+
+          yield* open.claim("labels");
+          yield* open.applySchemaChanges([{ kind: "create-table", table: labels }]);
+          yield* open.writeState("labels", "state");
+          yield* open.commit;
+
+          expect(yield* connection.readState("labels")).toBe("state");
+        }),
+      );
+    }),
+  );
+  it.effect("adds only the columns its change names, though its table has more", () =>
+    Effect.gen(function* () {
+      const database = freshName("named_columns");
+      const named = { name: "title", type: "text", primaryKey: false } as const;
+      const other = { name: "note", type: "text", primaryKey: false } as const;
+      const table: TableSchema = { ...events, columns: [...events.columns, named, other] };
+
+      yield* connected(database, (connection) =>
+        Effect.gen(function* () {
+          yield* Effect.promise(() =>
+            admin.query(`CREATE TABLE ${quoted(database)}.events (id BIGINT)`),
+          );
+
+          const open = yield* connection.begin;
+
+          yield* open.claim("events");
+          yield* open.applySchemaChanges([{ kind: "add-columns", table, columns: [named] }]);
+          yield* open.commit;
+
+          expect(
+            yield* Effect.promise(async () =>
+              (
+                await select(
+                  admin,
+                  "SELECT column_name AS name FROM information_schema.columns WHERE table_schema = ? AND table_name = 'events' ORDER BY ordinal_position",
+                  [database],
+                )
+              ).map((row) => String(row["name"])),
+            ),
+          ).toStrictEqual(["id", "title"]);
+        }),
+      );
+    }),
+  );
+
+  it.effect(
+    "fails, and creates nothing, when columns are to be added to a table that is gone",
+    () =>
+      Effect.gen(function* () {
+        const database = freshName("add_to_gone");
+
+        yield* connected(database, (connection) =>
+          Effect.gen(function* () {
+            const open = yield* connection.begin;
+
+            yield* open.claim("events");
+            yield* open.applySchemaChanges([
+              {
+                kind: "add-columns",
+                table: wider,
+                columns: [{ name: "title", type: "text", primaryKey: false }],
+              },
+            ]);
+
+            const failure = yield* Effect.flip(open.commit);
+
+            yield* open.rollback;
+
+            expect(failure).toBeInstanceOf(DriverError);
+            expect(yield* tablesOf(database)).toStrictEqual(["_datatap_state"]);
+          }),
+        );
+      }),
+  );
+
+  it.effect("accepts text for a key column of a table that is not merged", () =>
+    Effect.gen(function* () {
+      const database = freshName("append_key");
+      const tags: TableSchema = {
+        name: "tags",
+        writeDisposition: "append",
+        columns: [{ name: "name", type: "text", primaryKey: true }],
+      };
+
+      yield* connected(database, (connection) =>
+        Effect.gen(function* () {
+          yield* Effect.promise(() =>
+            admin.query(`CREATE TABLE ${quoted(database)}.tags (name LONGTEXT)`),
+          );
+
+          const open = yield* connection.begin;
+
+          yield* open.claim("tags");
+          yield* open.applySchemaChanges([{ kind: "create-table", table: tags }]);
+          yield* open.writeState("tags", "state");
+          yield* open.commit;
+
+          expect(yield* connection.readState("tags")).toBe("state");
+        }),
+      );
+    }),
+  );
 });

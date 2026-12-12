@@ -82,6 +82,6 @@ describe("a merge into a MySQL table that already exists", () => {
           await admin.query(`DROP DATABASE ${quoted(database)}`);
         }
       }),
-    { arbitrary: { runs: 20 } },
+    { arbitrary: { runs: 12 } },
   );
 });

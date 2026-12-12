@@ -72,14 +72,19 @@ const hasTable = async (pool: Pool, database: string, table: string) =>
     )
   ).length > 0;
 
+export const readTableRows = async (
+  pool: Pool,
+  database: string,
+  table: string,
+): Promise<ReadonlyArray<Row>> =>
+  await select(pool, `SELECT * FROM ${quoted(database)}.${quoted(table)}`);
+
 export const readMysqlRows = async (
   pool: Pool,
   database: string,
   table: string,
 ): Promise<ReadonlyArray<Row>> =>
-  (await hasTable(pool, database, table))
-    ? await select(pool, `SELECT * FROM ${quoted(database)}.${quoted(table)}`)
-    : [];
+  (await hasTable(pool, database, table)) ? await readTableRows(pool, database, table) : [];
 
 export const readStateTables = async (pool: Pool, database: string) =>
   (
