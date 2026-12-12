@@ -2,7 +2,7 @@
 EXTENDS Naturals
 
 CONSTANTS Writers, Pick1, Pick2, Pick3, Retries, Crashes, AmbiguousWrites, FailedMoves,
-          FailedDrops, Resets, Variant
+          FailedDrops, Resets, TableDrops, Variant
 
 VARIABLES mk, stg, tx, tgt, rv, chain, limbo, fl, res, w
 
@@ -54,6 +54,16 @@ Latest ==
   IF \A v \in Versions : mk[v] = NoRun THEN 0
   ELSE CHOOSE v \in Versions : mk[v] # NoRun /\ \A u \in Versions : u > v => mk[u] = NoRun
 
+Newest == IF Latest = 0 THEN NoRun ELSE mk[Latest]
+
+Older == {v \in Versions : mk[v] # NoRun /\ v < Latest}
+
+Unmoved(s) == s # NoRun /\ Stageful(s) /\ Stage(s) /\ (Replaces(s) \/ stg[s].full)
+
+MayCreate(s, older) == Replaces(s) \/ older = {}
+
+Applies(s, older) == Unmoved(s) /\ (tx \/ MayCreate(s, older))
+
 Init ==
   /\ mk = [v \in Versions |-> NoRun]
   /\ stg = [r \in Runs |-> Absent]
@@ -63,7 +73,7 @@ Init ==
   /\ chain = [n \in Versions |-> NoRun]
   /\ limbo = {}
   /\ fl = [crash |-> Crashes, ambiguous |-> AmbiguousWrites, move |-> FailedMoves,
-           drop |-> FailedDrops, reset |-> Resets]
+           drop |-> FailedDrops, reset |-> Resets, table |-> TableDrops]
   /\ res = [r \in Runs |-> "none"]
   /\ w = [f \in Writers |-> Blank]
 
@@ -109,8 +119,13 @@ Settle(f, base) ==
                 ELSE {r \in Runs : Stage(r)
                                    /\ (Is("settle-drops-stages-above-latest")
                                        \/ stg[r].v <= latest)}
-      older == {v \in Versions : mk[v] # NoRun /\ v < latest}
-      applies == newest # NoRun /\ Stageful(newest) /\ Stage(newest)
+      older == Older
+      applies == IF Is("settle-applies-pending-regardless")
+                   THEN newest # NoRun /\ Stageful(newest) /\ Stage(newest)
+                 ELSE IF Is("settle-applies-emptied-stage")
+                   THEN newest # NoRun /\ Stageful(newest) /\ Stage(newest)
+                        /\ (tx \/ MayCreate(newest, older))
+                 ELSE Applies(newest, older)
   IN Moves(f, [w[f] EXCEPT !.base = IF latest = 0 THEN base ELSE latest, !.ds = stages,
                            !.dm = older,
                            !.pc = IF applies THEN "apCreate" ELSE AfterSettle(f, stages, older),
@@ -136,13 +151,15 @@ Relist(f) ==
   /\ UNCHANGED <<world, fl>>
 
 Healed ==
-  LET newest == IF Latest = 0 THEN NoRun ELSE mk[Latest] IN
-  IF Latest = 0 THEN tgt
-  ELSE IF Stageful(newest) /\ Stage(newest)
-    THEN IF Replaces(newest)
-           THEN [r \in Runs |-> IF r = newest /\ stg[newest].full THEN 1 ELSE 0]
-           ELSE [tgt EXCEPT ![newest] = @ + (IF stg[newest].full THEN 1 ELSE 0)]
+  IF Applies(Newest, Older)
+    THEN IF Replaces(Newest)
+           THEN [r \in Runs |-> IF r = Newest /\ stg[Newest].full THEN 1 ELSE 0]
+           ELSE [tgt EXCEPT ![Newest] = @ + (IF stg[Newest].full THEN 1 ELSE 0)]
     ELSE tgt
+
+Dropped == fl.table < TableDrops
+
+Reloads == Dropped /\ ~tx /\ ~Applies(Newest, Older)
 
 Reset ==
   /\ fl.reset > 0
@@ -152,6 +169,17 @@ Reset ==
   /\ fl' = [fl EXCEPT !.reset = @ - 1]
   /\ mk' = [v \in Versions |-> NoRun]
   /\ UNCHANGED <<stg, tx, tgt, rv, chain, limbo, res, w>>
+
+Applying(f) == w[f].pc \in {"verify", "apCreate", "apEmpty", "apMove", "apErr", "apDrop"}
+
+DropTable ==
+  /\ fl.table > 0
+  /\ tx
+  /\ \A f \in Writers : ~Applying(f)
+  /\ fl' = [fl EXCEPT !.table = @ - 1]
+  /\ tx' = FALSE
+  /\ tgt' = [r \in Runs |-> 0]
+  /\ UNCHANGED <<mk, stg, rv, chain, limbo, res, w>>
 
 DropListedStage(f) ==
   /\ w[f].pc = "settle"
@@ -163,11 +191,11 @@ DropListedStage(f) ==
 
 DropOlderMarker(f) ==
   /\ w[f].pc = "settle"
-  /\ w[f].ds = {}
+  /\ (w[f].ds = {} \/ Is("settle-drops-markers-first"))
   /\ \E v \in w[f].dm :
        LET rest == w[f].dm \ {v} IN
        /\ mk' = [mk EXCEPT ![v] = NoRun]
-       /\ Moves(f, [w[f] EXCEPT !.dm = rest, !.pc = AfterSettle(f, {}, rest)])
+       /\ Moves(f, [w[f] EXCEPT !.dm = rest, !.pc = AfterSettle(f, w[f].ds, rest)])
   /\ UNCHANGED <<stg, tx, tgt, rv, chain, limbo, fl>>
 
 CreateStage(f) ==
@@ -307,9 +335,17 @@ Applied(f) ==
     THEN [w[f] EXCEPT !.pc = "cas", !.ap = NoRun, !.ctx = "none", !.left = 0]
     ELSE [w[f] EXCEPT !.pc = "apDrop"]
 
+MayCreateTarget(f) ==
+  LET s == w[f].ap IN
+  \/ tx
+  \/ Replaces(s)
+  \/ IF w[f].ctx = "settle" THEN w[f].dm = {} ELSE stg[s].v = 1
+  \/ w[f].ctx = "settle" /\ Is("settle-applies-pending-regardless")
+  \/ w[f].ctx # "settle" /\ Is("commit-creates-table-regardless")
+
 CreateTarget(f) ==
   /\ w[f].pc = "apCreate"
-  /\ IF Stage(w[f].ap)
+  /\ IF Stage(w[f].ap) /\ MayCreateTarget(f)
        THEN /\ tx' = TRUE
             /\ Moves(f, [w[f] EXCEPT !.pc = IF Is("rebuild-empties-then-replaces")
                                                 /\ Replaces(w[f].ap)
@@ -410,6 +446,7 @@ Next ==
   \/ \E f \in Writers : ReadFloor(f)
   \/ \E f \in Writers : Relist(f)
   \/ Reset
+  \/ DropTable
   \/ \E f \in Writers : DropListedStage(f)
   \/ \E f \in Writers : DropOlderMarker(f)
   \/ \E f \in Writers : CreateStage(f)
@@ -463,6 +500,8 @@ TargetLive(S) == LiveTop({r \in S : Keyed(r)}, Outranks)
 
 Quiescent == limbo = {} /\ \A f \in Writers : w[f].pc \in {"done", "dead"}
 
+InSync == Quiescent /\ ~Reloads
+
 NoUncommittedRowInTarget == \A r \in Runs : tgt[r] > 0 => r \in CommittedRows
 
 NoDuplicateRow == \A r \in Runs : tgt[r] <= 1
@@ -472,10 +511,10 @@ SuccessImpliesCommitted == \A r \in Runs : res[r] = "success" => r \in Committed
 ConflictImpliesNotCommitted == \A r \in Runs : res[r] = "conflict" => r \notin Committed
 
 QuiescentTargetEqualsChain ==
-  Quiescent => \A r \in Runs : ~Keyed(r) => Healed[r] = IF r \in Folded THEN 1 ELSE 0
+  InSync => \A r \in Runs : ~Keyed(r) => Healed[r] = IF r \in Folded THEN 1 ELSE 0
 
 QuiescentKeyEqualsChain ==
-  Quiescent => TargetLive({r \in Runs : Healed[r] > 0}) = KeyedLive(Folded)
+  InSync => TargetLive({r \in Runs : Healed[r] > 0}) = KeyedLive(Folded)
 
 NoSupersededReportOfCommit == \A r \in Runs : res[r] = "superseded" => r \notin Committed
 

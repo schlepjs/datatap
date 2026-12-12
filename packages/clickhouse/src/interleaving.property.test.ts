@@ -56,7 +56,7 @@ describe("a run that commits inside another run's commit", () => {
 
                 return result;
               })
-            : when(/^CREATE TABLE IF NOT EXISTS/, async (run) => {
+            : when(/PARTITION/, async (run) => {
                 await other();
 
                 return run();
