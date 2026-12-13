@@ -51,7 +51,7 @@ const insert = async (
 describeSourceContract({
   name: "mysql",
   types: ["int64", "double", "text", "timestamp", "bool"],
-  runs: { full: 15, incremental: 15, resume: 15, keys: 20, types: 15 },
+  runs: { full: 15, incremental: 15, resume: 15, keys: 20, types: 15, discovery: 6 },
   create: async () => {
     const database = `source_${crypto.randomUUID().replaceAll("-", "")}`;
     const connection = await createConnection({ uri: mysqlUrl });

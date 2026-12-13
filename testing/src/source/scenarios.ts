@@ -43,6 +43,12 @@ export const DiscoveryScenario = Schema.Struct({
   ids: Schema.Array(intBetween(1, 30)).check(Schema.isMaxLength(6)),
   fresh: Schema.Array(intBetween(31, 60)).check(Schema.isMaxLength(4)),
   pageSize: intBetween(1, 3),
+  notNull: Schema.Struct({
+    k0: Schema.Boolean,
+    k1: Schema.Boolean,
+    note: Schema.Boolean,
+    label: Schema.Boolean,
+  }),
 });
 
 export const TypeScenario = Schema.Struct({

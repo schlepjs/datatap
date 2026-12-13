@@ -21,6 +21,7 @@ describeSourceContract({
   create: async () => {
     const instance = await DuckDBInstance.create(":memory:", { threads: "1" });
     const connection = await instance.connect();
+    const keyless = new Set<string>();
 
     const insert = async (verb: string, table: string, rows: ReadonlyArray<SourceRecord>) => {
       for (const row of rows) {
@@ -40,6 +41,10 @@ describeSourceContract({
         columns: ReadonlyArray<SourceColumn>,
         primaryKey: ReadonlyArray<string>,
       ) => {
+        if (primaryKey.length === 0) {
+          keyless.add(table);
+        }
+
         await connection.run(
           `CREATE TABLE ${quote(table)} (${columns.map(({ name, type, notNull }) => `${quote(name)} ${TYPES[type]}${notNull === true ? " NOT NULL" : ""}`).join(", ")}${primaryKey.length === 0 ? "" : `, PRIMARY KEY (${primaryKey.map(quote).join(", ")})`})`,
         );
@@ -47,7 +52,7 @@ describeSourceContract({
       insertRows: (table: string, rows: ReadonlyArray<SourceRecord>) =>
         insert("INSERT", table, rows),
       replaceRows: (table: string, rows: ReadonlyArray<SourceRecord>) =>
-        insert("INSERT OR REPLACE", table, rows),
+        insert(keyless.has(table) ? "INSERT" : "INSERT OR REPLACE", table, rows),
       close: async () => {
         connection.closeSync();
         instance.closeSync();

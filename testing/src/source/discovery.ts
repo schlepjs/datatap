@@ -3,19 +3,24 @@ import { Option, Schema } from "effect";
 
 import type { DiscoveryScenario } from "./scenarios.ts";
 import type { SourceDiscoveredTable, SourceHarness } from "./harness.ts";
-import { BASE_SECONDS, isoMicros, storedRows } from "./support.ts";
+import { BASE_SECONDS, asBigInt, isoMicros, storedRows } from "./support.ts";
 import type { SourceColumn } from "./values.ts";
 
-const KEYED: ReadonlyArray<SourceColumn> = [
-  { name: "k0", type: "int64", notNull: true },
-  { name: "k1", type: "text", notNull: true },
+const keyedColumns = (
+  notNull: typeof DiscoveryScenario.Type.notNull,
+  key: ReadonlyArray<string>,
+): ReadonlyArray<SourceColumn> => [
+  { name: "k0", type: "int64", notNull: notNull.k0 || key.includes("k0") },
+  { name: "k1", type: "text", notNull: notNull.k1 || key.includes("k1") },
   { name: "ts", type: "timestamp", notNull: true },
-  { name: "note", type: "text" },
+  { name: "note", type: "text", notNull: notNull.note },
 ];
 
-const OTHER: ReadonlyArray<SourceColumn> = [
+const otherColumns = (
+  notNull: typeof DiscoveryScenario.Type.notNull,
+): ReadonlyArray<SourceColumn> => [
   { name: "id", type: "int64", notNull: true },
-  { name: "label", type: "text" },
+  { name: "label", type: "text", notNull: notNull.label },
 ];
 
 const KEYS = { none: [], single: ["k0"], composite: ["k1", "k0"] } as const;
@@ -24,7 +29,7 @@ const row = (id: number, second: number) => ({
   k0: BigInt(id),
   k1: `key-${id}`,
   ts: isoMicros(BASE_SECONDS + second, 0),
-  note: null,
+  note: `note-${id}`,
 });
 
 const Rejection = Schema.Struct({
@@ -57,7 +62,8 @@ const incrementalLoad = async (harness: SourceHarness, fresh: ReadonlyArray<numb
   const resources = await harness.source.tables({
     configure: (table) => (table.name === "keyed" ? { cursor: { field: "ts" } } : {}),
   });
-  const tap = datatap({ destination: memory(), batchSize: 2 });
+  const destination = memory();
+  const tap = datatap({ destination, batchSize: 2 });
 
   await tap.run(resources);
   await harness.replaceRows(
@@ -67,7 +73,12 @@ const incrementalLoad = async (harness: SourceHarness, fresh: ReadonlyArray<numb
 
   const [keyed] = (await tap.run(resources)).resources;
 
-  return keyed?.status === "loaded" ? keyed.rowCount : undefined;
+  return {
+    rowCount: keyed?.status === "loaded" ? keyed.rowCount : undefined,
+    stored: storedRows(destination, "keyed")
+      .map(({ k0 }) => asBigInt(k0))
+      .toSorted((left, right) => Number((left ?? 0n) - (right ?? 0n))),
+  };
 };
 
 export const checkDiscovery = async (
@@ -81,8 +92,13 @@ export const checkDiscovery = async (
   const destination = memory();
   const tap = datatap({ destination, batchSize: 2 });
 
-  await harness.createTable("keyed", KEYED, key);
-  await harness.createTable("other", OTHER, ["id"]);
+  const keyed = keyedColumns(scenario.notNull, key);
+  const other = otherColumns(scenario.notNull);
+  const nullableColumn = keyed.find(({ notNull }) => notNull !== true)?.name;
+
+  await harness.createTable("keyed", keyed, key);
+  await harness.createTable("other", other, ["id"]);
+  await harness.createTable("_datatap_hidden", other, ["id"]);
   await harness.insertRows(
     "keyed",
     ids.map((id) => row(id, id)),
@@ -107,12 +123,16 @@ export const checkDiscovery = async (
       configure: (table) => (table.name === "keyed" ? { cursor: { field: "tss" } } : {}),
     }),
   );
-  const nullable = await rejection(
-    harness.source.tables({
-      configure: (table) => (table.name === "keyed" ? { cursor: { field: "note" } } : {}),
-    }),
-  );
-  const loaded = key.length > 0 ? await incrementalLoad(harness, fresh) : undefined;
+  const nullable =
+    nullableColumn === undefined
+      ? undefined
+      : await rejection(
+          harness.source.tables({
+            configure: (table) =>
+              table.name === "keyed" ? { cursor: { field: nullableColumn } } : {},
+          }),
+        );
+  const loaded = await incrementalLoad(harness, fresh);
 
   return {
     actual: {
@@ -128,7 +148,7 @@ export const checkDiscovery = async (
       nullable: {
         tag: nullable?.tag,
         kind: nullable?.kind,
-        mentions: nullable?.mentions(["keyed", "note", "NOT NULL"]),
+        mentions: nullable?.mentions(["keyed", nullableColumn ?? "", "NOT NULL"]),
       },
       loaded,
     },
@@ -137,20 +157,26 @@ export const checkDiscovery = async (
         {
           name: "keyed",
           primaryKey: key,
-          columns: KEYED.map(({ name }) => ({ name, nullable: name === "note" })),
+          columns: keyed.map(({ name, notNull }) => ({ name, nullable: notNull !== true })),
         },
         {
           name: "other",
           primaryKey: ["id"],
-          columns: OTHER.map(({ name }) => ({ name, nullable: name === "label" })),
+          columns: other.map(({ name, notNull }) => ({ name, nullable: notNull !== true })),
         },
       ],
       names: ["keyed", "other"],
       stored: ids.length,
       skipped: ["keyed"],
       missing: { tag: "SqlReadError", kind: "data", mentions: [true, true, true] },
-      nullable: { tag: "SqlReadError", kind: "data", mentions: [true, true, true] },
-      loaded: key.length === 0 ? undefined : fresh.length,
+      nullable:
+        nullableColumn === undefined
+          ? { tag: undefined, kind: undefined, mentions: undefined }
+          : { tag: "SqlReadError", kind: "data", mentions: [true, true, true] },
+      loaded: {
+        rowCount: fresh.length,
+        stored: [...ids, ...fresh].toSorted((left, right) => left - right).map(BigInt),
+      },
     },
   };
 };

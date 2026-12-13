@@ -72,7 +72,9 @@ describeSourceContract({
         await insert(
           pool,
           schema,
-          `ON CONFLICT (${primary.map(quote).join(", ")}) ${updates.length === 0 ? "DO NOTHING" : `DO UPDATE SET ${updates.join(", ")}`}`,
+          primary.length === 0
+            ? ""
+            : `ON CONFLICT (${primary.map(quote).join(", ")}) ${updates.length === 0 ? "DO NOTHING" : `DO UPDATE SET ${updates.join(", ")}`}`,
           table,
           rows,
         );
