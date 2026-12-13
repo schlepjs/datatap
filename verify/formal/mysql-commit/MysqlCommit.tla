@@ -44,7 +44,7 @@ FinalGone(ops) == {k \in Keys : LastOp(ops, k) = "del"}
 Fresh(load) ==
   [replace |-> load.replace, ops |-> load.ops, extraFor |-> load.extraFor,
    keys |-> FinalKeys(load.ops), gone |-> FinalGone(load.ops),
-   pc |-> "setupWait", claimedVersion |-> 0, changes |-> {}, ensured |-> {},
+   pc |-> "setupWait", claimedVersion |-> 0, changes |-> {}, needs |-> {}, ensured |-> {},
    n |-> 0, cancelled |-> FALSE, ambiguous |-> FALSE, reported |-> "none"]
 
 Init ==
@@ -132,7 +132,8 @@ SetupUnlock(r) ==
   /\ UNCHANGED <<cols, stored, stateTable, sess, txn, pending, stage, net, reply>>
 
 Claimed(r) ==
-  /\ Update(r, [pc |-> "staging", claimedVersion |-> version, changes |-> {"table"}])
+  /\ Update(r, [pc |-> "staging", claimedVersion |-> version, changes |-> {"table"},
+                needs |-> IF cols = {} THEN {"table"} ELSE {}])
   /\ UNCHANGED <<cols, stored, stateTable, holder, sess, waitFor, txn, pending, stage, net, reply>>
 
 Granted(r) ==
@@ -163,7 +164,8 @@ RecordColumn(r) ==
   /\ w[r].pc = "staging"
   /\ w[r].extraFor # {}
   /\ "extra" \notin w[r].changes
-  /\ Update(r, [changes |-> w[r].changes \cup {"extra"}])
+  /\ Update(r, [changes |-> w[r].changes \cup {"extra"},
+                needs |-> IF "extra" \in cols THEN w[r].needs ELSE w[r].needs \cup {"extra"}])
   /\ UNCHANGED <<cols, stored, stateTable, holder, sess, waitFor, txn, pending, stage, net, reply>>
 
 StageCols(r) == IF "extra" \in w[r].changes THEN {"id", "extra"} ELSE {"id"}
@@ -215,7 +217,9 @@ AfterEnsure(r) ==
   ELSE IF Is("delete-outside-move") /\ Tombstoned(r) THEN "tombstones"
   ELSE "start"
 
-AfterDelete(r) == IF Is("ddl-inside-move") THEN "ensure" ELSE ToMove(r)
+ToEnsure(r) == IF w[r].needs = {} THEN AfterEnsure(r) ELSE "ensure"
+
+AfterDelete(r) == IF Is("ddl-inside-move") THEN ToEnsure(r) ELSE ToMove(r)
 
 AfterTombstones(r) == IF Is("delete-outside-move") THEN "start" ELSE "move"
 
@@ -224,21 +228,21 @@ AfterState == IF Is("release-before-commit") THEN "earlyUnlock" ELSE "commit"
 BeginCommit(r) ==
   /\ w[r].pc = "staging"
   /\ w[r].n + 1 \notin DOMAIN w[r].ops
-  /\ Update(r, [pc |-> IF Is("ddl-inside-move") THEN "start" ELSE "ensure"])
+  /\ Update(r, [pc |-> IF Is("ddl-inside-move") THEN "start" ELSE ToEnsure(r)])
   /\ UNCHANGED <<cols, stored, stateTable, holder, sess, waitFor, txn, pending, stage, net, reply>>
 
-NextChange(r) == IF "table" \in w[r].changes \ w[r].ensured THEN "table" ELSE "extra"
+NextChange(r) == IF "table" \in w[r].needs \ w[r].ensured THEN "table" ELSE "extra"
 
 Ensure(r) ==
   /\ w[r].pc = "ensure"
-  /\ w[r].changes \ w[r].ensured # {}
+  /\ w[r].needs \ w[r].ensured # {}
   /\ LET c == NextChange(r)
-         ddl == IF c = "table" THEN cols = {} ELSE "extra" \notin cols
          done == w[r].ensured \cup {c}
-     IN /\ cols' = IF c = "table" THEN cols \cup {"id"} ELSE cols \cup {"extra"}
-        /\ IF ddl THEN ImplicitCommit(r) ELSE UNCHANGED <<stored, txn, pending>>
+     IN /\ IF c = "table" THEN cols = {} ELSE cols # {} /\ "extra" \notin cols
+        /\ cols' = cols \cup (IF c = "table" THEN {"id"} ELSE {"extra"})
+        /\ ImplicitCommit(r)
         /\ Update(r, [ensured |-> done,
-                      pc |-> IF done = w[r].changes THEN AfterEnsure(r) ELSE "ensure"])
+                      pc |-> IF done = w[r].needs THEN AfterEnsure(r) ELSE "ensure"])
   /\ UNCHANGED <<stateTable, holder, sess, waitFor, stage, net, reply>>
 
 Start(r) ==

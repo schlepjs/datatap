@@ -19,11 +19,11 @@
   ],
   "variants": {
     "baseline": {
-      "description": "Faithful model of packages/mysql/src/transaction.ts: the setup lock, GET_LOCK per table with the wait ended by destroying the connection on interrupt, rows and tombstones staged in a TEMPORARY table, the idempotent DDL of ensureColumns before START TRANSACTION, then DELETE (replace), the DELETE of the tombstoned keys, INSERT ... SELECT of the live rows, the state write and COMMIT, cleanup, rollback, a lost COMMIT reply, SIGKILL and the end of a dropped session.",
+      "description": "Faithful model of packages/mysql/src/transaction.ts: the setup lock, GET_LOCK per table with the wait ended by destroying the connection on interrupt, rows and tombstones staged in a TEMPORARY table, the recorded DDL before START TRANSACTION, then DELETE (replace), the DELETE of the tombstoned keys, INSERT ... SELECT of the live rows, the state write and COMMIT, cleanup, rollback, a lost COMMIT reply, SIGKILL and the end of a dropped session.",
       "expected": null
     },
     "ddl-inside-move": {
-      "description": "finish runs ensureColumns after START TRANSACTION and the DELETE of a replace, so its ALTER TABLE commits the DELETE implicitly before the rows and the state.",
+      "description": "finish applies the recorded schema changes after START TRANSACTION and the DELETE of a replace, so its ALTER TABLE commits the DELETE implicitly before the rows and the state.",
       "expected": "RowsAndStateTogether"
     },
     "no-stage": {

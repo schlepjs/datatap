@@ -16,7 +16,7 @@ export interface StoredColumn {
   readonly type: string;
 }
 
-export const storedTypeOf = (table: TableSchema, column: ColumnSchema) =>
+const storedTypeOf = (table: TableSchema, column: ColumnSchema) =>
   table.writeDisposition === "merge" && column.primaryKey
     ? storedKeyTypes[column.type]
     : storedTypes[column.type];
