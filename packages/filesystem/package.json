@@ -1,6 +1,6 @@
 {
   "name": "@datatap/filesystem",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Filesystem destination for datatap: JSON Lines or Parquet files on a local directory or S3-compatible object storage.",
   "license": "MIT",
   "repository": {

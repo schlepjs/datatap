@@ -1,5 +1,13 @@
 # @datatap/graphql
 
+## 0.3.0
+
+### Patch Changes
+
+- Updated dependencies [[`b4dfd66`](https://github.com/schlepjs/datatap/commit/b4dfd669fb5641b453fe149b464555a7ab7152b8), [`7f2b54c`](https://github.com/schlepjs/datatap/commit/7f2b54c0fc4a91b785f80be144f5665b184d2ecd)]:
+  - @datatap/core@0.3.0
+  - @datatap/rest@0.3.0
+
 ## 0.2.0
 
 ### Minor Changes

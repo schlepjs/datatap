@@ -1,6 +1,6 @@
 {
   "name": "@datatap/redis",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Redis destination for datatap: a cache of rows with typed keys, loaded with an atomic commit.",
   "license": "MIT",
   "repository": {

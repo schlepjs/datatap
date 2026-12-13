@@ -1,6 +1,6 @@
 {
   "name": "@datatap/clickhouse",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "ClickHouse destination for datatap, built on @clickhouse/client.",
   "license": "MIT",
   "repository": {

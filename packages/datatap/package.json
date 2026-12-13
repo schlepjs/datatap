@@ -1,6 +1,6 @@
 {
   "name": "datatap",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Tap into any data source from TypeScript: pull APIs, files and databases into your own database with incremental sync and automatic schemas.",
   "keywords": [
     "clickhouse",

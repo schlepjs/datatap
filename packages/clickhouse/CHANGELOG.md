@@ -1,5 +1,34 @@
 # @datatap/clickhouse
 
+## 0.3.0
+
+### Minor Changes
+
+- [#86](https://github.com/schlepjs/datatap/pull/86) [`7f2b54c`](https://github.com/schlepjs/datatap/commit/7f2b54c0fc4a91b785f80be144f5665b184d2ecd) Thanks [@Dolevkle](https://github.com/Dolevkle)! - The ClickHouse destination now looks at its table before a run writes. A table you drop is created again and loaded from the beginning, and the marker tables (`_datatap_state__<table>__v<n>`) can stay, so changing a `merge` primary key needs `DROP TABLE` and nothing else. Dropping only the marker tables, with the rows still in the table, no longer continues into the old rows: the run fails with a `DataError` that says datatap did not create the table, and its rows are left alone, where an earlier version appended to them. An empty table with no marker tables is adopted and loaded. A column that was dropped from the table fails the run with a message that names it, or is added back when the run empties the table (`replace` or `fullRefresh: true`).
+
+  Hand-tuned column types are now refused. A column whose type is not the one datatap creates fails the run and names the type it found and the type it needs, because ClickHouse stores `NULL` or a changed value for a value that does not fit. A `LowCardinality(...)` wrapper around the type datatap creates is accepted, and any other change is not.
+
+### Patch Changes
+
+- [#86](https://github.com/schlepjs/datatap/pull/86) [`7f2b54c`](https://github.com/schlepjs/datatap/commit/7f2b54c0fc4a91b785f80be144f5665b184d2ecd) Thanks [@Dolevkle](https://github.com/Dolevkle)! - The ClickHouse destination no longer rebuilds a dropped table from the rows of one commit. When a run records its commit but dies before it moves its rows, and you drop the table, the next run used to create the table from that one commit and plan an incremental load from the stored cursor, so the table held only the last commit's rows and nothing failed. A claim now drops such a stage without applying it when the table is gone and an older commit exists, and the run loads the table again from the beginning. A stage that replaces the table, the first commit of a table, and a commit whose stage was created by `CREATE TABLE` still create the table, and a stage that another run already moved is never applied to a table that is gone, so no empty table is created from it.
+
+- [#95](https://github.com/schlepjs/datatap/pull/95) [`b4dfd66`](https://github.com/schlepjs/datatap/commit/b4dfd669fb5641b453fe149b464555a7ab7152b8) Thanks [@Dolevkle](https://github.com/Dolevkle)! - Library code that threw a plain `Error` now throws `DescribedError`, a tagged error with the same message and, when there was one, the same cause. `instanceof Error` still holds. This covers `memory()` (a duplicate table, an unknown table, and a second open transaction), a wait cancelled by an `AbortSignal` (`Cancelled while waiting ...`), and the destination messages for writing before a claim, claiming a table twice, a Postgres `DateStyle` that does not start with `ISO`, a MySQL connection with no database, and an S3 upload that returns no upload id.
+
+- [#86](https://github.com/schlepjs/datatap/pull/86) [`7f2b54c`](https://github.com/schlepjs/datatap/commit/7f2b54c0fc4a91b785f80be144f5665b184d2ecd) Thanks [@Dolevkle](https://github.com/Dolevkle)! - The engine now looks at the real table before it writes, and compares it with the stored state. This applies to `memory()`, SQLite, Postgres, DuckDB, MySQL and ClickHouse, and the next three changesets give the detail for each. The filesystem, S3 and Redis destinations have no table of their own and behave as before.
+
+  - A table that was dropped is created again, and the run starts from the beginning with the old cursor and resume point ignored. "Drop the table", the advice in the errors for a changed `primaryKey` or write mode, now works.
+  - A table that holds rows but has no state fails the run with a `DataError` and is left as it is, where a run used to write into it. A `replace` resource no longer writes over rows it did not create.
+  - An empty table that has no state, such as one made by hand, is adopted and loaded.
+  - A column that was dropped from the table fails the run with a message that names it, unless the run empties the table (`replace` or `fullRefresh: true`), which adds the column back. A column of another type than the state recorded fails with a message that names both types, on the destinations where the database would not reject the value itself.
+  - A run that started from the stored cursor and finds the table gone at the claim stops with a retryable `DestinationError` before it writes anything, and the next run loads from the beginning.
+
+  `memory()` gains `dropTable(name)` and `dropState(name)`, for tests that make a table or its state disappear.
+
+  Breaking for custom destinations: `DestinationConnection` has a required `observe(expected, signal)`, and `DestinationTransaction` has required `observe(expected)` and `hasRows(table)`. A destination that cannot look at its table returns `{ kind: "in-state" }` from `observe` and `false` from `hasRows`, which keeps today's behavior. `ObservedTable` and `ColumnDrift` are exported from `@datatap/core`.
+
+- Updated dependencies [[`b4dfd66`](https://github.com/schlepjs/datatap/commit/b4dfd669fb5641b453fe149b464555a7ab7152b8), [`7f2b54c`](https://github.com/schlepjs/datatap/commit/7f2b54c0fc4a91b785f80be144f5665b184d2ecd)]:
+  - @datatap/core@0.3.0
+
 ## 0.2.0
 
 ### Minor Changes
