@@ -1,5 +1,29 @@
 # @datatap/mysql
 
+## 0.3.0
+
+### Patch Changes
+
+- [#95](https://github.com/schlepjs/datatap/pull/95) [`b4dfd66`](https://github.com/schlepjs/datatap/commit/b4dfd669fb5641b453fe149b464555a7ab7152b8) Thanks [@Dolevkle](https://github.com/Dolevkle)! - Library code that threw a plain `Error` now throws `DescribedError`, a tagged error with the same message and, when there was one, the same cause. `instanceof Error` still holds. This covers `memory()` (a duplicate table, an unknown table, and a second open transaction), a wait cancelled by an `AbortSignal` (`Cancelled while waiting ...`), and the destination messages for writing before a claim, claiming a table twice, a Postgres `DateStyle` that does not start with `ISO`, a MySQL connection with no database, and an S3 upload that returns no upload id.
+
+- [#86](https://github.com/schlepjs/datatap/pull/86) [`7f2b54c`](https://github.com/schlepjs/datatap/commit/7f2b54c0fc4a91b785f80be144f5665b184d2ecd) Thanks [@Dolevkle](https://github.com/Dolevkle)! - The MySQL destination now looks at its real table before it writes, so the engine can compare it with the stored state. A table that was dropped is created again and loaded from the beginning, so the "Drop the table" advice in schema errors works. A table that holds rows but has no state fails the run with a `DataError` and keeps its rows, where a run used to append to them. A table with columns, no rows and no state, which a run killed between its schema changes and its move leaves behind, is adopted and loaded. A column dropped by hand fails the run with a message that names it, and a run that empties the table (`replace` or `fullRefresh: true`) adds it back. A column whose type was changed by hand fails the run with a `DataError` that names the column, the type found and the type datatap needs, before anything is written, because MySQL would otherwise cut or convert a value that does not fit.
+
+- [#86](https://github.com/schlepjs/datatap/pull/86) [`7f2b54c`](https://github.com/schlepjs/datatap/commit/7f2b54c0fc4a91b785f80be144f5665b184d2ecd) Thanks [@Dolevkle](https://github.com/Dolevkle)! - The engine now looks at the real table before it writes, and compares it with the stored state. This applies to `memory()`, SQLite, Postgres, DuckDB, MySQL and ClickHouse, and the next three changesets give the detail for each. The filesystem, S3 and Redis destinations have no table of their own and behave as before.
+
+  - A table that was dropped is created again, and the run starts from the beginning with the old cursor and resume point ignored. "Drop the table", the advice in the errors for a changed `primaryKey` or write mode, now works.
+  - A table that holds rows but has no state fails the run with a `DataError` and is left as it is, where a run used to write into it. A `replace` resource no longer writes over rows it did not create.
+  - An empty table that has no state, such as one made by hand, is adopted and loaded.
+  - A column that was dropped from the table fails the run with a message that names it, unless the run empties the table (`replace` or `fullRefresh: true`), which adds the column back. A column of another type than the state recorded fails with a message that names both types, on the destinations where the database would not reject the value itself.
+  - A run that started from the stored cursor and finds the table gone at the claim stops with a retryable `DestinationError` before it writes anything, and the next run loads from the beginning.
+
+  `memory()` gains `dropTable(name)` and `dropState(name)`, for tests that make a table or its state disappear.
+
+  Breaking for custom destinations: `DestinationConnection` has a required `observe(expected, signal)`, and `DestinationTransaction` has required `observe(expected)` and `hasRows(table)`. A destination that cannot look at its table returns `{ kind: "in-state" }` from `observe` and `false` from `hasRows`, which keeps today's behavior. `ObservedTable` and `ColumnDrift` are exported from `@datatap/core`.
+
+- Updated dependencies [[`b4dfd66`](https://github.com/schlepjs/datatap/commit/b4dfd669fb5641b453fe149b464555a7ab7152b8), [`7f2b54c`](https://github.com/schlepjs/datatap/commit/7f2b54c0fc4a91b785f80be144f5665b184d2ecd), [`7f2b54c`](https://github.com/schlepjs/datatap/commit/7f2b54c0fc4a91b785f80be144f5665b184d2ecd)]:
+  - @datatap/core@0.3.0
+  - @datatap/sql@0.3.0
+
 ## 0.2.0
 
 ### Minor Changes

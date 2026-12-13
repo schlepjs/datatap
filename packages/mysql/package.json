@@ -1,6 +1,6 @@
 {
   "name": "@datatap/mysql",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "MySQL 8 destination and source for datatap, built on mysql2.",
   "license": "MIT",
   "repository": {
