@@ -35,7 +35,7 @@ JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
 LEFT JOIN pg_catalog.pg_index i ON i.indrelid = c.oid AND i.indisprimary
 LEFT JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, pos) ON k.attnum = a.attnum
-WHERE n.nspname = $1 AND c.relkind IN ('r', 'p') AND left(c.relname, 9) <> '_datatap_'
+WHERE n.nspname = $1 AND c.relkind IN ('r', 'p') AND NOT c.relispartition AND left(c.relname, 9) <> '_datatap_'
 ORDER BY c.relname, a.attnum`;
 
 export const postgresReader = (location: PostgresLocation, schema: string) =>
