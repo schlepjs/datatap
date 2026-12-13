@@ -1,5 +1,6 @@
 import type { CursorValue, Resource, SourceRow, Writes } from "@datatap/core";
 import { sqlSource } from "@datatap/sql";
+import type { DiscoveredTable } from "@datatap/sql";
 
 import type { DuckdbOptions } from "./duckdb.ts";
 import { classifyDuckdbError } from "./failures.ts";
@@ -15,6 +16,9 @@ export type DuckdbTableOptions = Writes<SourceRow> & {
 
 export interface DuckdbSource {
   readonly table: (name: string, options?: DuckdbTableOptions) => Resource;
+  readonly tables: (options?: {
+    readonly configure?: ((table: DiscoveredTable) => DuckdbTableOptions | false) | undefined;
+  }) => Promise<ReadonlyArray<Resource>>;
 }
 
 export const duckdbSource = (options: DuckdbOptions): DuckdbSource =>
