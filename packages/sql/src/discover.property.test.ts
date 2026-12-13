@@ -86,6 +86,14 @@ describe("discover", () => {
     },
   );
 
+  it.prop("keeps the options configure gives for a merge as they are", [Tables], ([specs]) => {
+    const own = { write: "merge", primaryKey: ["x"], deleted: () => true } as const;
+
+    expect(
+      loaded(discover(tablesOf(specs), () => own)).map(({ options }) => options),
+    ).toStrictEqual(tablesOf(specs).map(() => own));
+  });
+
   it.prop("accepts a cursor only on a NOT NULL column of the same table", [Tables], ([specs]) => {
     const found = tablesOf(specs);
 
