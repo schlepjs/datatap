@@ -6,7 +6,7 @@ import { CLIENT_ID } from "./oauth.server.ts";
 import { fileFormat, integer, options, positionals } from "./options.ts";
 import { isNumber, isString, read } from "./read.ts";
 import { seedSource, sourceRowCounts, sourceTarget } from "./sql-source/database.ts";
-import { sqlSourceTables } from "./sql-source/tables.ts";
+import { discoveredTables, sqlSourceTables } from "./sql-source/tables.ts";
 import type { SourceTarget } from "./sql-source/database.ts";
 import { START } from "./shop.fixture.ts";
 
@@ -94,6 +94,15 @@ const destination = async (): Promise<Destination> => {
 };
 
 const sqlResources = async (target: SourceTarget): Promise<ReadonlyArray<Resource>> => {
+  if (options.discover) {
+    if (target.kind === "files") {
+      console.error("--discover reads a database, not --source-files");
+      process.exit(2);
+    }
+
+    return discoveredTables(target);
+  }
+
   const { customers, orders } = await sqlSourceTables(
     target,
     integer("page-size", options["page-size"]),
