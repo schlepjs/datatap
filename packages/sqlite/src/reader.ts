@@ -27,12 +27,11 @@ const decodeRow = (row: Record<string, SQLOutputValue>): SourceRow =>
 const CATALOG = `SELECT m.name AS "table", p.name AS "column",
   CASE
     WHEN p."notnull" = 1 THEN 0
-    WHEN p.pk > 0 AND (t.wr = 1 OR (upper(p.type) = 'INTEGER' AND (SELECT count(*) FROM pragma_table_info(m.name) WHERE pk > 0) = 1)) THEN 0
+    WHEN p.pk > 0 AND upper(p.type) = 'INTEGER' AND (SELECT count(*) FROM pragma_table_info(m.name) WHERE pk > 0) = 1 THEN 0
     ELSE 1
   END AS nullable,
   p.pk AS keyPosition
 FROM sqlite_master m
-JOIN pragma_table_list t ON t.name = m.name AND t.schema = 'main'
 JOIN pragma_table_info(m.name) p
 WHERE m.type = 'table' AND substr(m.name, 1, 9) <> '_datatap_' AND substr(m.name, 1, 7) <> 'sqlite_'
 ORDER BY m.name, p.cid`;
