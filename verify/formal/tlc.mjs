@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const TLC_VERSION = "1.8.0";
-const TLC_SHA256 = "f2f243b0a8207e164e7291ef14d0c1fae7be9c7ff00f3b613a72fc407ac4e22a";
+const TLC_SHA256 = "60f4f0a3d591b159868005c3a00c76859b4cd709a8a7817a414b6e9380f0875f";
 const TLC_URL = `https://github.com/tlaplus/tlaplus/releases/download/v${TLC_VERSION}/tla2tools.jar`;
 const JRE_FEATURE = 21;
 
