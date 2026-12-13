@@ -5,8 +5,8 @@ import type { EffectConnection, EffectTransaction } from "@datatap/core/internal
 import {
   addColumn,
   createStateTable,
-  createTable,
   readState,
+  schemaChange,
   truncate,
   writeRows,
   writeState,
@@ -18,7 +18,7 @@ import { MysqlClient } from "./connection.ts";
 import { databaseExists, datetimeOf, mysqlDialect } from "./dialect.ts";
 import { identifier, quote } from "./identifiers.ts";
 import { acquireLock, releaseLock } from "./lock-statements.ts";
-import { firstRow, observation, storedTypeOf } from "./observation.ts";
+import { firstRow, observation } from "./observation.ts";
 import {
   createStage,
   deleteStaged,
@@ -129,33 +129,6 @@ export const mysqlConnection = Effect.gen(function* () {
       Effect.map((real) => observation(expected, real, staged)),
     );
 
-  const ensureColumns = Effect.fnUntraced(function* (change: SchemaChange) {
-    const { table } = change;
-    const stored = new Map(
-      (yield* ask(listColumns(database, table.name)).pipe(Effect.flatMap(decodeColumns))).map(
-        ({ name, type }) => [name, type] as const,
-      ),
-    );
-    const columns = change.kind === "create-table" ? table.columns : change.columns;
-
-    if (change.kind === "create-table" && stored.size === 0) {
-      return yield* run(createTable(dialect, table));
-    }
-
-    for (const column of columns) {
-      const present = stored.get(identifier(column.name));
-      const expected = storedTypeOf(table, column);
-
-      if (present === undefined) {
-        yield* run(addColumn(dialect, table, column));
-      } else if (present !== expected) {
-        return yield* failure(
-          `Column "${column.name}" of table "${table.name}" is ${present} in MySQL, but datatap needs ${expected}. Drop the table or the column, or fix its type, then run again.`,
-        );
-      }
-    }
-  });
-
   const requireMergeKey = Effect.fnUntraced(function* (table: TableSchema) {
     const keys = table.columns.filter((column) => column.primaryKey).map(({ name }) => name);
     const wanted = sortedText(keys.map(identifier));
@@ -242,8 +215,8 @@ export const mysqlConnection = Effect.gen(function* () {
       );
 
     const finish = Effect.fnUntraced(function* (open: Claimed) {
-      for (const change of open.changes) {
-        yield* ensureColumns(change);
+      for (const statement of open.changes.flatMap((change) => schemaChange(dialect, change))) {
+        yield* run(statement);
       }
 
       if (open.staged?.writeDisposition === "merge") {
