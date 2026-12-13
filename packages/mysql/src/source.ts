@@ -1,5 +1,6 @@
 import type { CursorValue, Resource, SourceRow, Writes } from "@datatap/core";
 import { sqlSource } from "@datatap/sql";
+import type { DiscoveredTable } from "@datatap/sql";
 
 import { classifyMysqlError } from "./failures.ts";
 import type { MysqlOptions } from "./mysql.ts";
@@ -15,6 +16,9 @@ export type MysqlTableOptions = Writes<SourceRow> & {
 
 export interface MysqlSource {
   readonly table: (name: string, options?: MysqlTableOptions) => Resource;
+  readonly tables: (options?: {
+    readonly configure?: ((table: DiscoveredTable) => MysqlTableOptions | false) | undefined;
+  }) => Promise<ReadonlyArray<Resource>>;
 }
 
 export const mysqlSource = (options: MysqlOptions): MysqlSource =>

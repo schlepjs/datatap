@@ -71,7 +71,7 @@ describeSourceContract({
         columnTypes.set(table, new Map(columns.map(({ name, type }) => [name, type])));
         primaryKeys.set(table, primaryKey);
         await connection.query(
-          `CREATE TABLE ${quoted(database)}.${quoted(table)} (${columns.map(({ name, type }) => `${quoted(name)} ${(primaryKey.includes(name) ? KEY_TYPES : TYPES)[type]}`).join(", ")}, PRIMARY KEY (${primaryKey.map(quoted).join(", ")}))`,
+          `CREATE TABLE ${quoted(database)}.${quoted(table)} (${columns.map(({ name, type, notNull }) => `${quoted(name)} ${(primaryKey.includes(name) ? KEY_TYPES : TYPES)[type]}${notNull === true ? " NOT NULL" : ""}`).join(", ")}${primaryKey.length === 0 ? "" : `, PRIMARY KEY (${primaryKey.map(quoted).join(", ")})`})`,
         );
       },
       insertRows: async (table: string, rows: ReadonlyArray<SourceRecord>) => {
