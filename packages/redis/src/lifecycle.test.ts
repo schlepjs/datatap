@@ -1,3 +1,4 @@
+import { DescribedError } from "@datatap/core";
 import type { TableSchema } from "@datatap/core";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
@@ -301,8 +302,10 @@ describe("a Redis transaction's lifecycle", () => {
       await connection.close();
 
       expect(reported).toStrictEqual([
-        new Error("A Redis transaction writes only after it claims its table."),
-        new Error("A Redis transaction claims one table, once."),
+        new DescribedError({
+          message: "A Redis transaction writes only after it claims its table.",
+        }),
+        new DescribedError({ message: "A Redis transaction claims one table, once." }),
       ]);
     }),
   );

@@ -108,7 +108,10 @@ export default defineConfig({
     ],
     env: cloudflare.env,
     ignorePatterns,
-    jsPlugins: [{ name: "vite-plus", specifier: "vite-plus/oxlint-plugin" }],
+    jsPlugins: [
+      { name: "vite-plus", specifier: "vite-plus/oxlint-plugin" },
+      { name: "datatap", specifier: "./oxlint-plugin.ts" },
+    ],
     options: {
       typeAware: true,
       typeCheck: true,
@@ -174,9 +177,30 @@ export default defineConfig({
     },
     overrides: [
       {
-        files: ["*.config.ts", "packages/*/*.config.ts", "verify/packed/worker.ts"],
+        files: [
+          "*.config.ts",
+          "packages/*/*.config.ts",
+          "verify/packed/worker.ts",
+          "oxlint-plugin.ts",
+        ],
         rules: {
           "import/no-default-export": "off",
+        },
+      },
+      {
+        files: ["packages/*/src/**/*.ts"],
+        rules: {
+          "datatap/no-plain-error": "error",
+        },
+      },
+      {
+        files: [
+          "packages/*/src/**/*.test.ts",
+          "packages/*/src/**/*.test-utils.ts",
+          "packages/*/src/**/*.fixture.ts",
+        ],
+        rules: {
+          "datatap/no-plain-error": "off",
         },
       },
       {

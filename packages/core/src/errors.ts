@@ -2,6 +2,14 @@ import { Schema } from "effect";
 
 import { FailureKind, isRetryableKind } from "./failure.ts";
 
+export class DescribedError extends Schema.TaggedError<
+  DescribedError,
+  { readonly brand: unique symbol }
+>()("DescribedError", {
+  message: Schema.String,
+  cause: Schema.optional(Schema.Defect()),
+}) {}
+
 export class ExtractError extends Schema.TaggedError<
   ExtractError,
   { readonly brand: unique symbol }

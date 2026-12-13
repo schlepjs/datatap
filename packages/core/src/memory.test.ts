@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { DescribedError } from "./errors.ts";
 import { memory } from "./memory.ts";
 import type { TableSchema } from "./schema/types.ts";
 
@@ -20,7 +21,10 @@ describe("memory destination", () => {
   it("allows one open transaction at a time and frees it on commit or rollback", async () => {
     const { connection, transaction } = await openTransaction();
 
-    await expect(connection.begin()).rejects.toThrow("one open transaction at a time");
+    await expect(connection.begin()).rejects.toMatchObject({
+      _tag: "DescribedError",
+      message: "The memory destination supports one open transaction at a time.",
+    });
     await transaction.rollback();
 
     const second = await connection.begin();
@@ -34,8 +38,8 @@ describe("memory destination", () => {
 
     await transaction.applySchemaChanges([{ kind: "create-table", table }]);
 
-    await expect(transaction.applySchemaChanges([{ kind: "create-table", table }])).rejects.toThrow(
-      'Table "rows" already exists.',
+    await expect(transaction.applySchemaChanges([{ kind: "create-table", table }])).rejects.toEqual(
+      new DescribedError({ message: 'Table "rows" already exists.' }),
     );
   });
 
@@ -48,7 +52,9 @@ describe("memory destination", () => {
           ? transaction.truncate(table)
           : transaction[operation](table, [{ id: 1 }]);
 
-      await expect(attempt).rejects.toThrow('Table "rows" does not exist.');
+      await expect(attempt).rejects.toEqual(
+        new DescribedError({ message: 'Table "rows" does not exist.' }),
+      );
     },
   );
 
@@ -57,7 +63,9 @@ describe("memory destination", () => {
 
     await transaction.applySchemaChanges([{ kind: "create-table", table }]);
 
-    expect(() => destination.rows("rows")).toThrow('Table "rows" does not exist.');
+    expect(() => destination.rows("rows")).toThrow(
+      new DescribedError({ message: 'Table "rows" does not exist.' }),
+    );
   });
 });
 

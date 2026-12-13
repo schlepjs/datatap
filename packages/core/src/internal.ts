@@ -1,6 +1,7 @@
 import { Cause, Effect, Exit, Schema, Scope } from "effect";
 
 import type { Destination, Row, SchemaChange } from "./destination.ts";
+import { DescribedError } from "./errors.ts";
 import type { FailureClassification } from "./failure.ts";
 import type { ObservedTable } from "./observed.ts";
 import type { TableSchema } from "./schema/types.ts";
@@ -66,7 +67,10 @@ const untilAborted = async <A>(
   return run(
     Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
       ? new DriverError({
-          cause: new Error(`Cancelled while waiting ${waitingFor}.`, { cause: signal.reason }),
+          cause: new DescribedError({
+            message: `Cancelled while waiting ${waitingFor}.`,
+            cause: signal.reason,
+          }),
         })
       : exit,
   );

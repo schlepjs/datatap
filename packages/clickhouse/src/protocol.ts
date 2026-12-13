@@ -1,3 +1,4 @@
+import { DescribedError } from "@datatap/core";
 import type { Row, SchemaChange, TableSchema } from "@datatap/core";
 import { DELETED_COLUMN, DriverError, VERSION_COLUMN } from "@datatap/core/internal";
 import type { EffectConnection, EffectTransaction } from "@datatap/core/internal";
@@ -230,7 +231,9 @@ const transaction = (client: Client): EffectTransaction => {
 
     if (phase.kind !== "claimed") {
       return yield* new DriverError({
-        cause: new Error("A ClickHouse transaction writes only after it claims its table."),
+        cause: new DescribedError({
+          message: "A ClickHouse transaction writes only after it claims its table.",
+        }),
       });
     }
 
@@ -390,7 +393,9 @@ const transaction = (client: Client): EffectTransaction => {
     claim: Effect.fnUntraced(function* (table: string) {
       if (phase.kind !== "idle") {
         return yield* new DriverError({
-          cause: new Error("A ClickHouse transaction claims one table, once."),
+          cause: new DescribedError({
+            message: "A ClickHouse transaction claims one table, once.",
+          }),
         });
       }
 

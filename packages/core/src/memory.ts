@@ -1,4 +1,5 @@
 import type { Destination, DestinationTransaction, Row, SchemaChange } from "./destination.ts";
+import { DescribedError } from "./errors.ts";
 import type { ObservedTable } from "./observed.ts";
 import { primaryKeyOf } from "./engine/fingerprint.ts";
 import type { TableSchema } from "./schema/types.ts";
@@ -42,7 +43,7 @@ const observeIn = (
 
 const applyChange = (tables: Map<string, StoredTable>, change: SchemaChange) => {
   if (change.kind === "create-table" && tables.has(change.table.name)) {
-    throw new Error(`Table "${change.table.name}" already exists.`);
+    throw new DescribedError({ message: `Table "${change.table.name}" already exists.` });
   }
 
   const rows = tables.get(change.table.name)?.rows ?? [];
@@ -54,7 +55,7 @@ const requireTable = (tables: ReadonlyMap<string, StoredTable>, name: string) =>
   const table = tables.get(name);
 
   if (table === undefined) {
-    throw new Error(`Table "${name}" does not exist.`);
+    throw new DescribedError({ message: `Table "${name}" does not exist.` });
   }
 
   return table;
@@ -71,7 +72,9 @@ export const memory = (): MemoryDestination => {
 
   const begin = (): DestinationTransaction => {
     if (open !== undefined) {
-      throw new Error("The memory destination supports one open transaction at a time.");
+      throw new DescribedError({
+        message: "The memory destination supports one open transaction at a time.",
+      });
     }
 
     const tables = new Map(committed.tables);
@@ -176,7 +179,7 @@ export const memory = (): MemoryDestination => {
     },
     dropState: (name) => {
       if (!committed.states.delete(name)) {
-        throw new Error(`Table "${name}" has no state.`);
+        throw new DescribedError({ message: `Table "${name}" has no state.` });
       }
 
       open?.states.delete(name);

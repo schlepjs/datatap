@@ -1,3 +1,4 @@
+import { DescribedError } from "@datatap/core";
 import { DriverError, attemptPromise } from "@datatap/core/internal";
 import type { SqlValue } from "@datatap/sql";
 import { Context, Effect, Exit, Layer, Predicate, Schema } from "effect";
@@ -138,9 +139,10 @@ export class MysqlClient extends Context.Service<
 
         if (current === undefined) {
           return yield* new DriverError({
-            cause: new Error(
-              "MySQL needs a database to read or write. Name one in the connection uri (mysql://user:password@host/database) or pass the database option.",
-            ),
+            cause: new DescribedError({
+              message:
+                "MySQL needs a database to read or write. Name one in the connection uri (mysql://user:password@host/database) or pass the database option.",
+            }),
           });
         }
 
