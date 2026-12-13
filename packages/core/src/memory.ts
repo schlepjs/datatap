@@ -179,7 +179,7 @@ export const memory = (): MemoryDestination => {
     },
     dropState: (name) => {
       if (!committed.states.delete(name)) {
-        throw new Error(`Table "${name}" has no state.`);
+        throw new DescribedError({ message: `Table "${name}" has no state.` });
       }
 
       open?.states.delete(name);

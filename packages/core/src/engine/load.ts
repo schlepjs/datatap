@@ -1,7 +1,7 @@
 import { Clock, Effect, Stream } from "effect";
 
 import type { SchemaChange } from "../destination.ts";
-import { DataError, DestinationError, TableTakenOver } from "../errors.ts";
+import { DataError, DescribedError, DestinationError, TableTakenOver } from "../errors.ts";
 import { describeCause } from "../failure.ts";
 import type { ResourceResult } from "../outcomes.ts";
 import { positionOf } from "../position.ts";
@@ -103,7 +103,7 @@ export const loadResource = Effect.fn("loadResource")(function* (
       message,
       kind: "transient",
       hint: "Run again. The next run starts from the table as it is now.",
-      cause: new Error(message),
+      cause: new DescribedError({ message }),
     });
 
   const recorded = yield* client.readState(resource.table).pipe(
