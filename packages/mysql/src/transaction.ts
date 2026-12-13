@@ -1,3 +1,4 @@
+import { DescribedError } from "@datatap/core";
 import type { Row, SchemaChange, TableSchema } from "@datatap/core";
 import { DriverError } from "@datatap/core/internal";
 import type { EffectConnection, EffectTransaction } from "@datatap/core/internal";
@@ -82,7 +83,7 @@ const uniqueIndexes = (database: string, table: string): SqlStatement => ({
   values: [identifier(database), identifier(table)],
 });
 
-const failure = (message: string) => new DriverError({ cause: new Error(message) });
+const failure = (message: string) => new DriverError({ cause: new DescribedError({ message }) });
 
 export const mysqlConnection = Effect.gen(function* () {
   const client = yield* MysqlClient;

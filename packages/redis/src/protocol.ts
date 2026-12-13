@@ -1,3 +1,4 @@
+import { DescribedError } from "@datatap/core";
 import type { Row, TableSchema } from "@datatap/core";
 import {
   attempt,
@@ -105,7 +106,9 @@ const transaction = (client: RedisClient, keys: Keyspace, entries: Entries): Eff
     Effect.fnUntraced(function* (table: TableSchema, rows: ReadonlyArray<Row>) {
       if (phase.kind !== "claimed") {
         return yield* new DriverError({
-          cause: new Error("A Redis transaction writes only after it claims its table."),
+          cause: new DescribedError({
+            message: "A Redis transaction writes only after it claims its table.",
+          }),
         });
       }
 
@@ -212,7 +215,7 @@ const transaction = (client: RedisClient, keys: Keyspace, entries: Entries): Eff
     claim: Effect.fnUntraced(function* (table: string) {
       if (phase.kind !== "idle") {
         return yield* new DriverError({
-          cause: new Error("A Redis transaction claims one table, once."),
+          cause: new DescribedError({ message: "A Redis transaction claims one table, once." }),
         });
       }
 

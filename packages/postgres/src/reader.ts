@@ -1,3 +1,4 @@
+import { DescribedError } from "@datatap/core";
 import { DriverError } from "@datatap/core/internal";
 import { decimalOf, integerOf, isoTimestamptz, SqlReader } from "@datatap/sql";
 import type { SourceRow, SourceValue } from "@datatap/sql";
@@ -38,9 +39,9 @@ export const postgresReader = (location: PostgresLocation, schema: string) =>
 
       if (!datestyle.startsWith("ISO")) {
         return yield* new DriverError({
-          cause: new Error(
-            `Postgres reads need DateStyle to start with ISO, found "${datestyle}". Run SET datestyle = 'ISO, MDY' or ALTER ROLE ... SET datestyle = 'ISO, MDY'.`,
-          ),
+          cause: new DescribedError({
+            message: `Postgres reads need DateStyle to start with ISO, found "${datestyle}". Run SET datestyle = 'ISO, MDY' or ALTER ROLE ... SET datestyle = 'ISO, MDY'.`,
+          }),
         });
       }
 

@@ -11,7 +11,7 @@ export type { ColumnDrift, ObservedTable } from "./observed.ts";
 export type { LoadResult } from "./engine/run.ts";
 export type { LoadedResource, ResourceOutcome, ResourceResult } from "./outcomes.ts";
 export type { ProgressEvent } from "./engine/progress.ts";
-export { DataError, DestinationError, ExtractError, StateError } from "./errors.ts";
+export { DataError, DescribedError, DestinationError, ExtractError, StateError } from "./errors.ts";
 export { CancelledError, RunError } from "./run-error.ts";
 export type { ResourceError } from "./run-error.ts";
 export { isRetryableKind } from "./failure.ts";

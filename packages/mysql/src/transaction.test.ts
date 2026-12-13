@@ -1,4 +1,5 @@
 import { it } from "@effect/vitest";
+import { DescribedError } from "@datatap/core";
 import type { TableSchema } from "@datatap/core";
 import { DriverError } from "@datatap/core/internal";
 import type { EffectConnection, EffectTransaction } from "@datatap/core/internal";
@@ -127,7 +128,10 @@ describe("a mysql transaction", () => {
 
         expect(failures.map((failure) => failure.cause)).toStrictEqual(
           failures.map(
-            () => new Error("A MySQL transaction works on its table only after it claims it."),
+            () =>
+              new DescribedError({
+                message: "A MySQL transaction works on its table only after it claims it.",
+              }),
           ),
         );
       }),

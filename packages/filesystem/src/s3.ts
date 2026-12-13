@@ -10,6 +10,7 @@ import {
   UploadPartCommand,
 } from "@aws-sdk/client-s3";
 import type { CompletedPart } from "@aws-sdk/client-s3";
+import { DescribedError } from "@datatap/core";
 import type { FailureClassification } from "@datatap/core";
 import { Predicate } from "effect";
 
@@ -172,7 +173,7 @@ export const s3 = (options: S3Options): Storage => {
       const created = await client.send(new CreateMultipartUploadCommand({ Bucket: bucket, Key }));
 
       if (created.UploadId === undefined) {
-        throw new Error(`S3 returned no upload id for ${Key}.`);
+        throw new DescribedError({ message: `S3 returned no upload id for ${Key}.` });
       }
 
       uploadId = created.UploadId;
