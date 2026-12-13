@@ -1,6 +1,5 @@
 import type { CursorValue, Resource, SourceRow, Writes } from "@datatap/core";
 import { sqlSource } from "@datatap/sql";
-import type { DiscoveredTable } from "@datatap/sql";
 
 import { classifyPostgresError } from "./failures.ts";
 import type { PostgresOptions } from "./postgres.ts";
@@ -13,6 +12,12 @@ export type PostgresTableOptions = Writes<SourceRow> & {
     | undefined;
   readonly pageSize?: number | undefined;
 };
+
+export interface DiscoveredTable {
+  readonly name: string;
+  readonly primaryKey: ReadonlyArray<string>;
+  readonly columns: ReadonlyArray<{ readonly name: string; readonly nullable: boolean }>;
+}
 
 export interface PostgresSource {
   readonly table: (name: string, options?: PostgresTableOptions) => Resource;
