@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 
-import { discover, editDistance, tablesOfColumns } from "./discover.ts";
+import { discover, editDistance } from "./discover.ts";
 import type { DiscoveredTable } from "./discover.ts";
 
 const NAMES = ["id", "tenant", "updated_at", "label", "created", "email"];
@@ -167,43 +167,30 @@ describe("editDistance", () => {
       expect(editDistance(a, `${a}${c}`)).toBe(1);
     },
   );
-});
 
-describe("tablesOfColumns", () => {
+  it("counts the substitutions, insertions and deletions between kitten and sitting", () => {
+    expect(editDistance("kitten", "sitting")).toBe(3);
+  });
+
   it.prop(
-    "groups columns by table in order and lists the key columns by key position",
-    [
-      Schema.Array(
-        Schema.Struct({
-          table: Schema.Literals(["a", "b", "c"]),
-          nullable: Schema.Boolean,
-          position: Schema.NullOr(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 9 }))),
-        }),
-      ),
-    ],
-    ([specs]) => {
-      const sorted = specs.toSorted((left, right) => left.table.localeCompare(right.table));
-      const rows = sorted.map((spec, index) => ({
-        table: spec.table,
-        column: `c${index}`,
-        nullable: spec.nullable,
-        keyPosition: spec.position ?? undefined,
-      }));
-
-      expect(tablesOfColumns(rows)).toStrictEqual(
-        [...new Set(rows.map(({ table }) => table))].map((name) => {
-          const own = rows.filter(({ table }) => table === name);
-
-          return {
-            name,
-            primaryKey: own
-              .filter(({ keyPosition }) => keyPosition !== undefined)
-              .toSorted((left, right) => (left.keyPosition ?? 0) - (right.keyPosition ?? 0))
-              .map(({ column }) => column),
-            columns: own.map(({ column, nullable }) => ({ name: column, nullable })),
-          };
-        }),
-      );
+    "counts one edit for one substituted character",
+    [Schema.String, Schema.Literals(["a", "b"]), Schema.String],
+    ([before, replaced, after]) => {
+      expect(editDistance(`${before}${replaced}${after}`, `${before}z${after}`)).toBe(1);
     },
   );
+});
+
+describe("discover without columns", () => {
+  it("says the table has no columns when a cursor names one", () => {
+    expect(
+      discover([{ name: "empty", primaryKey: [], columns: [] }], () => ({
+        cursor: { field: "id" },
+      })),
+    ).toMatchObject({
+      kind: "invalid",
+      table: "empty",
+      hint: expect.stringContaining("no columns"),
+    });
+  });
 });

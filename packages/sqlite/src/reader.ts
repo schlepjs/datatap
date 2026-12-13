@@ -1,7 +1,7 @@
-import { attempt, DriverError } from "@datatap/core/internal";
-import { integerOf, SqlReader, tablesOfColumns } from "@datatap/sql";
+import { attempt } from "@datatap/core/internal";
+import { catalogOf, integerOf, SqlReader } from "@datatap/sql";
 import type { SourceRow, SourceValue } from "@datatap/sql";
-import { Effect, Layer, Predicate, Schema } from "effect";
+import { Effect, Layer, Predicate } from "effect";
 import type { SQLOutputValue } from "node:sqlite";
 
 import { retryWhileBusy } from "./busy.ts";
@@ -37,17 +37,6 @@ JOIN pragma_table_info(m.name) p
 WHERE m.type = 'table' AND substr(m.name, 1, 9) <> '_datatap_' AND substr(m.name, 1, 7) <> 'sqlite_'
 ORDER BY m.name, p.cid`;
 
-const CatalogRows = Schema.Array(
-  Schema.Struct({
-    table: Schema.String,
-    column: Schema.String,
-    nullable: Schema.BigInt,
-    keyPosition: Schema.BigInt,
-  }),
-);
-
-const decodeCatalog = Schema.decodeUnknownEffect(CatalogRows);
-
 export const sqliteReader = (location: SqliteLocation, busyTimeoutMs: number) =>
   Layer.effect(
     SqlReader,
@@ -65,21 +54,7 @@ export const sqliteReader = (location: SqliteLocation, busyTimeoutMs: number) =>
 
             return statement.all();
           }),
-        ).pipe(
-          Effect.flatMap((rows) =>
-            decodeCatalog(rows).pipe(Effect.mapError((cause) => new DriverError({ cause }))),
-          ),
-          Effect.map((rows) =>
-            tablesOfColumns(
-              rows.map((row) => ({
-                table: row.table,
-                column: row.column,
-                nullable: row.nullable === 1n,
-                keyPosition: row.keyPosition > 0n ? Number(row.keyPosition) : undefined,
-              })),
-            ),
-          ),
-        ),
+        ).pipe(Effect.flatMap(catalogOf)),
         query: (statement) =>
           retryBusy(
             attempt(() =>

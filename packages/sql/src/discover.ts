@@ -6,28 +6,6 @@ export interface DiscoveredTable {
   readonly columns: ReadonlyArray<{ readonly name: string; readonly nullable: boolean }>;
 }
 
-export interface CatalogColumn {
-  readonly table: string;
-  readonly column: string;
-  readonly nullable: boolean;
-  readonly keyPosition: number | undefined;
-}
-
-export const tablesOfColumns = (
-  rows: ReadonlyArray<CatalogColumn>,
-): ReadonlyArray<DiscoveredTable> => {
-  const grouped = Map.groupBy(rows, ({ table }) => table);
-
-  return [...grouped].map(([name, columns]) => ({
-    name,
-    primaryKey: columns
-      .filter(({ keyPosition }) => keyPosition !== undefined)
-      .toSorted((left, right) => (left.keyPosition ?? 0) - (right.keyPosition ?? 0))
-      .map(({ column }) => column),
-    columns: columns.map(({ column, nullable }) => ({ name: column, nullable })),
-  }));
-};
-
 type Configure = (table: DiscoveredTable) => SqlTableOptions | false;
 
 export type Discovery =

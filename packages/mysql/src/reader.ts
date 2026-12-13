@@ -1,5 +1,5 @@
 import { DriverError } from "@datatap/core/internal";
-import { decimalOf, integerOf, isoTimestamptz, SqlReader, tablesOfColumns } from "@datatap/sql";
+import { catalogOf, decimalOf, integerOf, isoTimestamptz, SqlReader } from "@datatap/sql";
 import type { SourceValue, TableReading } from "@datatap/sql";
 import { Effect, Layer, Predicate, Schema } from "effect";
 import type { TypeCast } from "mysql2/promise";
@@ -55,23 +55,12 @@ const visibleColumns = (database: string, table: string) => ({
   values: [identifier(database), identifier(table)],
 });
 
-const CATALOG = `SELECT c.table_name AS table_name, c.column_name AS column_name, c.is_nullable AS is_nullable, s.seq_in_index AS key_position
+const CATALOG = `SELECT c.table_name AS \`table\`, c.column_name AS \`column\`, c.is_nullable = 'YES' AS nullable, s.seq_in_index AS keyPosition
 FROM information_schema.columns c
 JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name AND t.table_type = 'BASE TABLE'
 LEFT JOIN information_schema.statistics s ON s.table_schema = c.table_schema AND s.table_name = c.table_name AND s.index_name = 'PRIMARY' AND s.column_name = c.column_name
 WHERE c.table_schema = ? AND LEFT(c.table_name, 9) <> '_datatap_' AND c.extra NOT LIKE '%INVISIBLE%'
 ORDER BY c.table_name, c.ordinal_position`;
-
-const CatalogRows = Schema.Array(
-  Schema.Struct({
-    table_name: Schema.String,
-    column_name: Schema.String,
-    is_nullable: Schema.String,
-    key_position: Schema.NullOr(Schema.Finite),
-  }),
-);
-
-const decodeCatalog = Schema.decodeUnknownEffect(CatalogRows);
 
 const unhex = (placeholder: string) => `UNHEX(SUBSTRING(${placeholder}, 3))`;
 
@@ -97,21 +86,7 @@ export const mysqlReader = (location: MysqlLocation, database: string | undefine
       return SqlReader.of({
         dialect: mysqlDialect(client.database),
         query: (statement) => client.query(statement.sql, statement.values, READ_TYPES),
-        tables: client.query(CATALOG, [client.database]).pipe(
-          Effect.flatMap((rows) =>
-            decodeCatalog(rows).pipe(Effect.mapError((cause) => new DriverError({ cause }))),
-          ),
-          Effect.map((rows) =>
-            tablesOfColumns(
-              rows.map((row) => ({
-                table: row.table_name,
-                column: row.column_name,
-                nullable: row.is_nullable === "YES",
-                keyPosition: row.key_position ?? undefined,
-              })),
-            ),
-          ),
-        ),
+        tables: client.query(CATALOG, [client.database]).pipe(Effect.flatMap(catalogOf)),
         reading: (table) => {
           const { sql, values } = visibleColumns(client.database, table);
 

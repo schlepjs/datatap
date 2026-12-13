@@ -6,8 +6,8 @@ export { castStateAsText, onConflictDoUpdate, orderNullsFirst } from "./dialect.
 export type { SqlDialect } from "./dialect.ts";
 export { SqlDriver, writeWithStatements } from "./driver.ts";
 export type { OpenTransaction } from "./driver.ts";
-export { tablesOfColumns } from "./discover.ts";
-export type { CatalogColumn, DiscoveredTable } from "./discover.ts";
+export type { DiscoveredTable } from "./discover.ts";
+export { catalogOf } from "./listing.ts";
 export { SqlReadError } from "./errors.ts";
 export { decimalOf, integerOf, isoTimestamptz } from "./decode.ts";
 export { SqlReader } from "./reader.ts";
