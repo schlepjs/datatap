@@ -25,7 +25,7 @@ Preconditions:
 
 ## Gotchas
 
-- Killing the `vpx` wrapper instead of `node` leaves the child process running, so the "crash" never happens. The script uses `node` for this reason.
+- Killing the `vpx` wrapper instead of `node` leaves the child process running, so the "crash" never happens. The script uses `node` for this reason (or the `--runtime` binary, `bun` or `deno run --allow-all`).
 - With the default 250 orders and page size 25 there are 10 pages. A `--hang-on-page` above 10 never hangs, and the first run finishes normally. The journey then fails `run-exit` (0, not 137) instead of hanging: `journeys.sh` stops waiting when the run exits.
 - The harness sets `batchSize` 50. With the library default of 1000, all 250 orders form one batch, and a kill at page 4 lands before anything is written, so it tests only the extract phase. `checkpointed-before-kill` guards this precondition.
 - On DuckDB the killed process's file lock goes away with the process, so the rerun opens the file at once. DuckDB stores native `TIMESTAMPTZ`, so `orders-timestamps-stored-as-utc-micros` runs only on SQLite and ClickHouse, which store timestamps as text.
