@@ -285,7 +285,7 @@ describe("mysql destination", () => {
     ).rejects.toMatchObject({
       _tag: "RunError",
       message: expect.stringContaining(
-        'Column "title" of table "events" is int in MySQL, but datatap needs longtext.',
+        'Column "title" of table "events" has type int, but datatap needs longtext.',
       ),
     });
     expect(

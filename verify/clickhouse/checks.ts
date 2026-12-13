@@ -10,6 +10,7 @@ const ORDERS_PER_COMMIT = 50;
 const LOST_COMMIT_HINT = "The rows this run staged were dropped";
 const LOST_STAGE_HINT = "dropped by another run of the same table";
 const ENDS_INSIDE_A_COMMIT = new Set(["cancel-commit/race"]);
+const ROWS_LEFT_WITHOUT_MARKERS = new Map([["drift/no-state", ["rows-without-state:customers:5"]]]);
 const MOVE_ORDERS = /^ALTER TABLE `_datatap_stage__orders__v\d+__[0-9a-f]+` MOVE PARTITION/;
 
 const stagesOf = (check: Checker) =>
@@ -230,7 +231,11 @@ export const clickhouseSteps: ReadonlyArray<readonly [string, Step]> = [
 ];
 
 export const clickhouseInvariants = (step: string, check: Checker) => {
-  check.equal("no-unaccounted-rows", unaccountedOf(check), []);
+  check.equal(
+    "no-unaccounted-rows",
+    unaccountedOf(check),
+    ROWS_LEFT_WITHOUT_MARKERS.get(step) ?? [],
+  );
 
   if (!ENDS_INSIDE_A_COMMIT.has(step) && !step.endsWith("/kill")) {
     check.equal("no-leftover-stages", stagesOf(check), []);

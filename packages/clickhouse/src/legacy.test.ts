@@ -65,6 +65,35 @@ describe("a merge table created before it could hold deleted rows", () => {
   );
 
   it.effect(
+    "refuses a delete when the stage that creates the table is versioned and the empty older table it adopts is not",
+    () =>
+      Effect.promise(async () => {
+        const { client, destination } = database();
+        const table = tableOf(freshName("adopted"), "merge");
+
+        await client.command({
+          query: `CREATE TABLE \`${table.name}\` (id Int64, v Nullable(String)) ENGINE = ReplacingMergeTree ORDER BY (id)`,
+        });
+
+        const connection = await destination().connect();
+        const deleting = await connection.begin();
+
+        await deleting.claim(table.name, signal);
+        await deleting.applySchemaChanges([{ kind: "create-table", table }]);
+
+        const outcome = await settled(deleting.delete?.(table, [{ id: 2 }]) ?? Promise.resolve());
+
+        await deleting.rollback();
+        await connection.close();
+
+        expect(outcome).toMatchObject({ _tag: "DeleteNeedsVersionedTable", kind: "data" });
+        expect(
+          (await tableNames(client)).filter((name) => name.startsWith("_datatap_stage__")),
+        ).toStrictEqual([]);
+      }),
+  );
+
+  it.effect(
     "refuses a delete with a hint to run once with fullRefresh, and after that run deletes reach the table",
     () =>
       Effect.promise(async () => {
@@ -114,106 +143,6 @@ describe("a merge table created before it could hold deleted rows", () => {
           { id: 1, v: "b" },
           { id: 3, v: "b" },
         ]);
-      }),
-  );
-
-  it.effect(
-    "without state markers, refuses a delete both before and after runs that add rows, and after one fullRefresh run deletes reach the table",
-    () =>
-      Effect.promise(async () => {
-        const { client, destination } = database();
-        const table = tableOf(freshName("unmarked"), "merge");
-        const tap = datatap({ destination: destination() });
-        const items = (records: ReadonlyArray<{ id: number; v: string; gone: boolean }>) =>
-          resource(table.name, {
-            write: "merge",
-            primaryKey: "id",
-            deleted: (record: { readonly gone: boolean }) => record.gone,
-            load: () => records,
-          });
-
-        await client.command({
-          query: `CREATE TABLE \`${table.name}\` (id Int64, v Nullable(String)) ENGINE = ReplacingMergeTree ORDER BY (id)`,
-        });
-        await client.command({
-          query: `INSERT INTO \`${table.name}\` VALUES (1, 'a'), (2, 'a')`,
-        });
-
-        const refusesDelete = async (left: ReadonlyArray<{ id: number; v: string }>) => {
-          const refused = await tap.run(items([{ id: 2, v: "a", gone: true }])).then(
-            () => undefined,
-            (error: unknown) => error,
-          );
-
-          expect(refused).toMatchObject({
-            kind: "data",
-            hint: expect.stringContaining("fullRefresh: true"),
-          });
-          expect(await readItems(client, table)).toStrictEqual(left);
-        };
-
-        await refusesDelete([
-          { id: 1, v: "a" },
-          { id: 2, v: "a" },
-        ]);
-        await tap.run(items([{ id: 1, v: "b", gone: false }]));
-        await tap.run(items([{ id: 1, v: "c", gone: false }]));
-        await refusesDelete([
-          { id: 1, v: "c" },
-          { id: 2, v: "a" },
-        ]);
-
-        await tap.run(
-          items([
-            { id: 1, v: "d", gone: false },
-            { id: 2, v: "d", gone: false },
-          ]),
-          { fullRefresh: true },
-        );
-        await tap.run(items([{ id: 2, v: "d", gone: true }]));
-
-        expect(await readItems(client, table)).toStrictEqual([{ id: 1, v: "d" }]);
-      }),
-  );
-
-  it.effect(
-    "without state markers, refuses a fullRefresh run that deletes with a hint to drop the table, and after the drop that run loads",
-    () =>
-      Effect.promise(async () => {
-        const { client, destination } = database();
-        const table = tableOf(freshName("stateless"), "merge");
-        const tap = datatap({ destination: destination() });
-        const items = resource(table.name, {
-          write: "merge",
-          primaryKey: "id",
-          deleted: (record: { readonly gone: boolean }) => record.gone,
-          load: () => [
-            { id: 1, v: "b", gone: false },
-            { id: 2, v: "b", gone: true },
-          ],
-        });
-
-        await client.command({
-          query: `CREATE TABLE \`${table.name}\` (id Int64, v Nullable(String)) ENGINE = ReplacingMergeTree ORDER BY (id)`,
-        });
-        await client.command({
-          query: `INSERT INTO \`${table.name}\` VALUES (1, 'a'), (2, 'a')`,
-        });
-
-        const refused = await tap.run(items, { fullRefresh: true }).then(
-          () => undefined,
-          (error: unknown) => error,
-        );
-
-        expect(refused).toMatchObject({
-          kind: "data",
-          hint: expect.stringContaining("drop the table and run again"),
-        });
-
-        await client.command({ query: `DROP TABLE \`${table.name}\`` });
-        await tap.run(items, { fullRefresh: true });
-
-        expect(await readItems(client, table)).toStrictEqual([{ id: 1, v: "b" }]);
       }),
   );
 });

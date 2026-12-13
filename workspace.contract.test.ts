@@ -17,6 +17,7 @@ import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 
 const repoRoot = import.meta.dirname;
+const byName = (left: string, right: string) => left.localeCompare(right);
 const packagesDir = path.join(repoRoot, "packages");
 const internalOnlyPackages = new Set(["@datatap/sql"]);
 const forbiddenPublicEffectTypes =
@@ -833,6 +834,26 @@ describe("workspace architecture contracts", () => {
         "mutations/stale.patch no longer applies to source.ts. Regenerate it against the current source.",
       ]);
     });
+  });
+
+  it("checks every formal model once in verify:formal and once across the CI shards", () => {
+    const models = readdirSync(path.join(repoRoot, "verify/formal"), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map(({ name }) => name)
+      .toSorted(byName);
+    const local = [
+      ...readFileSync(path.join(repoRoot, "vite.config.ts"), "utf8").matchAll(
+        /tlc\.mjs ([\w-]+) --verify-variants/g,
+      ),
+    ].map(([, name = ""]) => name);
+    const sharded = [
+      ...readFileSync(path.join(repoRoot, ".github/workflows/ci.yml"), "utf8").matchAll(
+        /^\s+models: (.+)$/gm,
+      ),
+    ].flatMap(([, names = ""]) => names.trim().split(/\s+/));
+
+    expect(local.toSorted(byName)).toStrictEqual(models);
+    expect(sharded.toSorted(byName)).toStrictEqual(models);
   });
 
   it("keeps .agents/skills and .claude/skills symlinks valid and in sync", () => {

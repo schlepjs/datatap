@@ -1,3 +1,4 @@
+export type { SqlCatalog } from "./catalog.ts";
 export { sqlConnection } from "./connection.ts";
 export { sqlDestination } from "./destination.ts";
 export type { SqlDestinationOptions } from "./destination.ts";

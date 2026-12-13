@@ -86,11 +86,19 @@ jobs:
           max-seconds: ${{ steps.setup.outputs.cache-hit == 'true' && '60' || '90' }}
 
   formal:
-    name: Formal (protocol model checks)
+    name: Formal (${{ matrix.shard }})
     needs: plan
     if: needs.plan.outputs.run_formal == 'true'
     runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: clickhouse
+            models: clickhouse-commit
+          - shard: other protocols
+            models: filesystem-commit redis-commit mysql-commit rest-token-cache engine-load sql-transaction
     steps:
       - name: Start job timer
         run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
@@ -99,10 +107,13 @@ jobs:
           filter: blob:none
           fetch-depth: 0
       - uses: ./.github/actions/setup-repo
-      - run: vp run verify:formal
+      - name: Check models
+        env:
+          MODELS: ${{ matrix.models }}
+        run: for model in $MODELS; do node verify/formal/tlc.mjs "$model" --verify-variants; done
       - uses: ./.github/actions/check-budget
         with:
-          label: Formal job
+          label: Formal (${{ matrix.shard }})
           max-seconds: "200"
 
   test-core:

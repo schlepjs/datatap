@@ -31,17 +31,11 @@ const names = async (database: string, table: string) =>
     (row) => String(row["name"]),
   );
 
-const tables = async (database: string) =>
-  (
-    await select(
-      admin,
-      "SELECT table_name AS name FROM information_schema.tables WHERE table_schema = ? ORDER BY table_name",
-      [database],
-    )
-  ).map((row) => row["name"]);
-
-const forgetState = (database: string) =>
-  admin.query(`DELETE FROM ${quoted(database)}.\`_datatap_state\``);
+const forgetTables = async (database: string) => {
+  await admin.query(`DELETE FROM ${quoted(database)}.\`_datatap_state\``);
+  await admin.query(`DELETE FROM ${quoted(database)}.labels`);
+  await admin.query(`DELETE FROM ${quoted(database)}.tags`);
+};
 
 describe("the mysql destination meeting tables that already exist", () => {
   it("accepts the stored types it chose itself, for key and other columns of every write mode", async () => {
@@ -60,47 +54,19 @@ describe("the mysql destination meeting tables that already exist", () => {
 
     await tap.run(labels);
     await tap.run(tags);
-    await forgetState(database);
+    await forgetTables(database);
     await tap.run(labels);
     await tap.run(tags);
 
     expect([await names(database, "labels"), await names(database, "tags")]).toStrictEqual([
       ["a"],
-      ["a", "a"],
+      ["a"],
     ]);
     expect([
       await column(database, "labels", "name"),
       await column(database, "labels", "note"),
       await column(database, "tags", "name"),
     ]).toStrictEqual([["varchar"], ["longtext"], ["longtext"]]);
-  });
-
-  it("adds a new column even when it finds another column retyped by hand", async () => {
-    const database = freshName("retyped");
-    const tap = datatap({ destination: mysql({ uri: mysqlUrl, database }) });
-
-    await tap.run(resource("events", { load: () => [{ name: "a", title: "x" }] }));
-    await admin.query(`ALTER TABLE ${quoted(database)}.events MODIFY title VARCHAR(100)`);
-    await tap.run(resource("events", { load: () => [{ name: "b", title: "y", extra: "z" }] }));
-
-    expect([
-      await names(database, "events"),
-      await column(database, "events", "extra"),
-      await column(database, "events", "title"),
-    ]).toStrictEqual([["a", "b"], ["longtext"], ["varchar"]]);
-  });
-
-  it("fails, and does not create the table again, when it has gone while its state remains", async () => {
-    const database = freshName("gone");
-    const tap = datatap({ destination: mysql({ uri: mysqlUrl, database }) });
-
-    await tap.run(resource("events", { load: () => [{ name: "a" }] }));
-    await admin.query(`DROP TABLE ${quoted(database)}.events`);
-
-    await expect(
-      tap.run(resource("events", { load: () => [{ name: "b", extra: "z" }] })),
-    ).rejects.toMatchObject({ _tag: "RunError" });
-    expect(await tables(database)).toStrictEqual(["_datatap_state"]);
   });
 
   it("runs as a user who may read and write the tables but not create them", async () => {

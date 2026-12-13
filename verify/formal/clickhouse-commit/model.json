@@ -21,7 +21,8 @@
         "AmbiguousWrites": "0",
         "FailedMoves": "1",
         "FailedDrops": "0",
-        "Resets": "0"
+        "Resets": "0",
+        "TableDrops": "0"
       }
     },
     {
@@ -36,7 +37,8 @@
         "AmbiguousWrites": "1",
         "FailedMoves": "0",
         "FailedDrops": "0",
-        "Resets": "0"
+        "Resets": "0",
+        "TableDrops": "0"
       }
     },
     {
@@ -51,7 +53,8 @@
         "AmbiguousWrites": "0",
         "FailedMoves": "0",
         "FailedDrops": "1",
-        "Resets": "0"
+        "Resets": "0",
+        "TableDrops": "0"
       }
     },
     {
@@ -66,7 +69,8 @@
         "AmbiguousWrites": "0",
         "FailedMoves": "0",
         "FailedDrops": "0",
-        "Resets": "0"
+        "Resets": "0",
+        "TableDrops": "0"
       }
     },
     {
@@ -81,7 +85,8 @@
         "AmbiguousWrites": "1",
         "FailedMoves": "0",
         "FailedDrops": "0",
-        "Resets": "0"
+        "Resets": "0",
+        "TableDrops": "0"
       }
     },
     {
@@ -96,7 +101,8 @@
         "AmbiguousWrites": "0",
         "FailedMoves": "1",
         "FailedDrops": "0",
-        "Resets": "0"
+        "Resets": "0",
+        "TableDrops": "0"
       }
     },
     {
@@ -111,7 +117,8 @@
         "AmbiguousWrites": "1",
         "FailedMoves": "0",
         "FailedDrops": "0",
-        "Resets": "0"
+        "Resets": "0",
+        "TableDrops": "0"
       }
     },
     {
@@ -126,7 +133,8 @@
         "AmbiguousWrites": "0",
         "FailedMoves": "1",
         "FailedDrops": "1",
-        "Resets": "0"
+        "Resets": "0",
+        "TableDrops": "0"
       }
     },
     {
@@ -141,7 +149,8 @@
         "AmbiguousWrites": "0",
         "FailedMoves": "0",
         "FailedDrops": "0",
-        "Resets": "1"
+        "Resets": "1",
+        "TableDrops": "0"
       }
     },
     {
@@ -156,13 +165,78 @@
         "AmbiguousWrites": "0",
         "FailedMoves": "0",
         "FailedDrops": "0",
-        "Resets": "1"
+        "Resets": "1",
+        "TableDrops": "0"
+      }
+    },
+    {
+      "name": "w1 append,append; w2 append; w3 replace; a writer may crash, a move may fail and is not retried, and the table may be dropped",
+      "constants": {
+        "Writers": "{1, 2, 3}",
+        "Pick1": "3",
+        "Pick2": "1",
+        "Pick3": "2",
+        "Retries": "0",
+        "Crashes": "1",
+        "AmbiguousWrites": "0",
+        "FailedMoves": "1",
+        "FailedDrops": "0",
+        "Resets": "0",
+        "TableDrops": "1"
+      }
+    },
+    {
+      "name": "w1 replace,append; w2 append; w3 replace; a writer may crash, a commit may be ambiguous, and the table may be dropped",
+      "constants": {
+        "Writers": "{1, 2, 3}",
+        "Pick1": "4",
+        "Pick2": "1",
+        "Pick3": "2",
+        "Retries": "0",
+        "Crashes": "1",
+        "AmbiguousWrites": "1",
+        "FailedMoves": "0",
+        "FailedDrops": "0",
+        "Resets": "0",
+        "TableDrops": "1"
+      }
+    },
+    {
+      "name": "w1 upsert,delete; w2 upsert; w3 delete; a writer may crash, a move may fail and is retried, and the table may be dropped",
+      "constants": {
+        "Writers": "{1, 2, 3}",
+        "Pick1": "8",
+        "Pick2": "6",
+        "Pick3": "7",
+        "Retries": "1",
+        "Crashes": "1",
+        "AmbiguousWrites": "0",
+        "FailedMoves": "1",
+        "FailedDrops": "0",
+        "Resets": "0",
+        "TableDrops": "1"
+      }
+    },
+    {
+      "name": "w1 append,append; w2 append; w3 replace; a commit's stage drop may fail, and the table may be dropped",
+      "constants": {
+        "Writers": "{1, 2, 3}",
+        "Pick1": "3",
+        "Pick2": "1",
+        "Pick3": "2",
+        "Retries": "0",
+        "Crashes": "0",
+        "AmbiguousWrites": "0",
+        "FailedMoves": "0",
+        "FailedDrops": "1",
+        "Resets": "0",
+        "TableDrops": "1"
       }
     }
   ],
   "variants": {
     "baseline": {
-      "description": "Faithful model of packages/clickhouse/src/protocol.ts: claim lists markers and stages once, then settles (apply the newest marker's pending stage and drop it, drop every listed stage at or below the newest marker, drop older markers); stage and insert touch only the stage; commit is marker CREATE TABLE (code 57 is a definite loss, any other error is ambiguous and keeps the stage), list again, apply, drop the stage (a failed drop leaves it and still succeeds); rollback after a commit attempt is a no-op; a commit without a stage writes no pending. A delete is a row of the stage like an upsert (a tombstone with the same version column), so it moves, is recorded and is applied again exactly as any other row; at quiescence the newest committed upsert or delete of the key decides whether the key is visible. A claim that finds no marker reads the highest row version in the target and lists again, so a commit after the marker tables are dropped is numbered above the rows left in the target. A full refresh that rebuilds its stage re-creates it even when it was dropped, and the target rebuild (CLONE AS) is one statement with the effect of REPLACE PARTITION.",
+      "description": "Faithful model of packages/clickhouse/src/protocol.ts: claim lists markers and stages once, then settles (apply the newest marker's pending stage and drop it, drop every listed stage at or below the newest marker, drop older markers); stage and insert touch only the stage; commit is marker CREATE TABLE (code 57 is a definite loss, any other error is ambiguous and keeps the stage), list again, apply, drop the stage (a failed drop leaves it and still succeeds); rollback after a commit attempt is a no-op; a commit without a stage writes no pending. A delete is a row of the stage like an upsert (a tombstone with the same version column), so it moves, is recorded and is applied again exactly as any other row; at quiescence the newest committed upsert or delete of the key decides whether the key is visible. A claim that finds no marker reads the highest row version in the target and lists again, so a commit after the marker tables are dropped is numbered above the rows left in the target. A full refresh that rebuilds its stage re-creates it even when it was dropped, and the target rebuild (CLONE AS) is one statement with the effect of REPLACE PARTITION. A claim applies the newest marker's pending stage only while the stage still holds rows (or replaces), and creates the table from it only when it replaces the table or no older marker exists, so a table that the user dropped is not rebuilt from one commit; when it skips the apply it drops the stage before it drops the older markers. A commit creates the table from its own stage only when the stage was made by CREATE TABLE (not copied from the table) or replaces the table. The user's drop of the table is an action of its own, never between a run's marker and the end of its apply. A quiet world whose table is gone after a drop is the engine's to load again from the beginning.",
       "expected": null
     },
     "skip-verify": {
@@ -219,6 +293,26 @@
     "rebuild-empties-then-replaces": {
       "description": "A replace that rebuilds the target takes two statements: CREATE OR REPLACE TABLE target AS stage, which leaves it empty, then REPLACE PARTITION. An applier that empties the target after another applied the same commit, and finds the stage dropped before its REPLACE, leaves the recorded commit without rows.",
       "expected": "QuiescentTargetEqualsChain"
+    },
+    "settle-applies-pending-regardless": {
+      "description": "A claim applies the newest marker's pending stage even when the table is gone and an older marker shows the commit is not the table's first, so CREATE TABLE IF NOT EXISTS target AS stage rebuilds the table from the rows of one commit.",
+      "expected": "QuiescentTargetEqualsChain",
+      "config": "w1 append,append; w2 append; w3 replace; a writer may crash, a move may fail and is not retried, and the table may be dropped"
+    },
+    "commit-creates-table-regardless": {
+      "description": "A commit applies its own stage with CREATE TABLE IF NOT EXISTS even when the stage was copied from a table that has been dropped since, so the table is rebuilt from the rows of this commit alone.",
+      "expected": "QuiescentTargetEqualsChain",
+      "config": "w1 append,append; w2 append; w3 replace; a writer may crash, a move may fail and is not retried, and the table may be dropped"
+    },
+    "settle-applies-emptied-stage": {
+      "description": "A claim applies a pending stage whose rows another applier already moved, so after the table is dropped the apply creates the table empty.",
+      "expected": "QuiescentTargetEqualsChain",
+      "config": "w1 append,append; w2 append; w3 replace; a writer may crash, a move may fail and is not retried, and the table may be dropped"
+    },
+    "settle-drops-markers-first": {
+      "description": "A claim drops the older markers before it drops the pending stage it skipped, so a claim that dies in between leaves a pending stage with no older marker, which the next claim takes for the table's first commit.",
+      "expected": "QuiescentTargetEqualsChain",
+      "config": "w1 append,append; w2 append; w3 replace; a writer may crash, a move may fail and is not retried, and the table may be dropped"
     }
   }
 }

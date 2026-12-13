@@ -6,6 +6,7 @@ import { whenCancelled } from "../abort.ts";
 import { DestinationError } from "../errors.ts";
 import { classifyCause, describeCause } from "../failure.ts";
 import type { FailureClassification } from "../failure.ts";
+import type { ObservedTable } from "../observed.ts";
 import type { CancelledError } from "../run-error.ts";
 import type { TableSchema } from "../schema/types.ts";
 
@@ -62,6 +63,8 @@ const callDestination = <A>(
 
 export interface TransactionClient {
   readonly claim: (table: string) => Effect.Effect<string | undefined, DestinationError>;
+  readonly observe: (expected: TableSchema) => Effect.Effect<ObservedTable, DestinationError>;
+  readonly hasRows: (table: string) => Effect.Effect<boolean, DestinationError>;
   readonly applySchemaChanges: (
     changes: ReadonlyArray<SchemaChange>,
   ) => Effect.Effect<void, DestinationError>;
@@ -85,6 +88,7 @@ export class DestinationClient extends Context.Service<
   {
     readonly destination: string;
     readonly readState: (table: string) => Effect.Effect<string | undefined, DestinationError>;
+    readonly observe: (expected: TableSchema) => Effect.Effect<ObservedTable, DestinationError>;
     readonly transaction: <A, E, R>(
       signal: AbortSignal,
       work: (transaction: TransactionClient) => Effect.Effect<A, E, R>,
@@ -110,6 +114,12 @@ export class DestinationClient extends Context.Service<
             claim: (table) =>
               callDestination(destination, "claim a table", (signal) =>
                 transaction.claim(table, signal),
+              ),
+            observe: (expected) =>
+              callDestination(destination, "observe a table", () => transaction.observe(expected)),
+            hasRows: (table) =>
+              callDestination(destination, "check a table for rows", () =>
+                transaction.hasRows(table),
               ),
             applySchemaChanges: (changes) =>
               callDestination(destination, "apply schema changes", () =>
@@ -170,6 +180,10 @@ export class DestinationClient extends Context.Service<
           readState: (table) =>
             callDestination(destination, "read state", (signal) =>
               connection.readState(table, signal),
+            ),
+          observe: (expected) =>
+            callDestination(destination, "observe a table", (signal) =>
+              connection.observe(expected, signal),
             ),
           transaction,
         });

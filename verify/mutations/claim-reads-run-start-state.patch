@@ -1,13 +1,13 @@
 description: Revert of the overlapping-runs fix: the table claim uses the state read before the lock instead of the state read under it.
 --- a/packages/core/src/engine/load.ts
 +++ b/packages/core/src/engine/load.ts
-@@ -219,7 +219,8 @@ export const loadResource = Effect.fn("loadResource")(function* (
+@@ -189,7 +189,8 @@
      };
  
      const claimTable = Effect.fnUntraced(function* () {
--      const current = yield* decodeState(resource.table, yield* transaction.claim(resource.table));
+-      const stored = yield* decodeState(resource.table, yield* transaction.claim(resource.table));
 +      yield* transaction.claim(resource.table);
-+      const current = hint;
++      const stored = hint;
  
-       if (!sameProgress(current.progress, carry.progress)) {
+       if (!sameProgress(stored.progress, carry.progress)) {
          return yield* new TableTakenOver({ table: resource.table });

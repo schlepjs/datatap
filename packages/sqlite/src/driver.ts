@@ -6,7 +6,7 @@ import { Effect, Layer } from "effect";
 import { retryWhileBusy } from "./busy.ts";
 import { SqliteDatabase } from "./connection.ts";
 import type { SqliteLocation } from "./connection.ts";
-import { sqliteDialect } from "./dialect.ts";
+import { sqliteCatalog, sqliteDialect } from "./dialect.ts";
 import { bindable, prepared } from "./statements.ts";
 
 export const sqliteDriver = (location: SqliteLocation, busyTimeoutMs: number) =>
@@ -51,6 +51,7 @@ export const sqliteDriver = (location: SqliteLocation, busyTimeoutMs: number) =>
 
       return SqlDriver.of({
         dialect: sqliteDialect,
+        catalog: sqliteCatalog,
         execute,
         write: writeWithStatements(sqliteDialect, execute),
         query: (statement) =>

@@ -2,6 +2,7 @@ import type { Row, TableSchema } from "@datatap/core";
 import type { DriverError } from "@datatap/core/internal";
 import { Context, Effect } from "effect";
 
+import type { SqlCatalog } from "./catalog.ts";
 import type { SqlDialect } from "./dialect.ts";
 import type { SqlStatement } from "./statement.ts";
 import { writeRows } from "./tables.ts";
@@ -15,6 +16,7 @@ export class SqlDriver extends Context.Service<
   SqlDriver,
   {
     readonly dialect: SqlDialect;
+    readonly catalog: SqlCatalog;
     readonly execute: (statement: SqlStatement) => Effect.Effect<void, DriverError>;
     readonly query: (statement: SqlStatement) => Effect.Effect<ReadonlyArray<unknown>, DriverError>;
     readonly write: (

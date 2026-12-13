@@ -2,6 +2,7 @@ import type { Row, TableSchema } from "@datatap/core";
 import { DriverError } from "@datatap/core/internal";
 import { Effect, Layer, Schema } from "effect";
 
+import type { SqlCatalog } from "./catalog.ts";
 import type { SqlDialect } from "./dialect.ts";
 import { SqlDriver } from "./driver.ts";
 import type { SqlStatement } from "./statement.ts";
@@ -67,6 +68,11 @@ export const dialectOf = ({ schema, placeholders, maxParameters }: DialectSpec):
   stateTableExists: { sql: "STATE TABLE EXISTS", values: [] },
 });
 
+const TEST_CATALOG: SqlCatalog = {
+  columns: (table) => ({ sql: `COLUMNS OF ${table}`, values: [] }),
+  physical: (name) => `P<${name}>`,
+};
+
 export const RowsSpec = Schema.Struct({
   count: intBetween(0, 25),
   leaving: Schema.Literals(["nothing out", "every third column out", "everything out"]),
@@ -109,6 +115,7 @@ export const withDriver = (script: DriverScript = {}) => {
     });
   const driver = SqlDriver.of({
     dialect: TEST_DIALECT,
+    catalog: TEST_CATALOG,
     execute: (statement) => note(`execute ${show(statement)}`),
     query: (statement) =>
       note(`query ${show(statement)}`).pipe(Effect.as(script.rows?.(statement) ?? [])),

@@ -2,6 +2,7 @@ import { datatap, resource } from "@datatap/core";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vite-plus/test";
 
+import { identifier } from "./identifiers.ts";
 import { postgres } from "./postgres.ts";
 
 const databaseUrl = inject("databaseUrl");
@@ -228,6 +229,43 @@ describe("postgres destination", () => {
     expect(await select(`SELECT count(*)::int AS rows FROM "${schema}".records`)).toStrictEqual([
       { rows: 1 },
     ]);
+  });
+
+  it("names a lost column by its own long name, not the shortened one", async () => {
+    const schema = freshSchema();
+    const field = "a_very_long_field_name_that_goes_well_beyond_the_postgres_identifier_limit";
+    const records = resource("records", {
+      write: "merge",
+      primaryKey: "id",
+      load: () => [{ id: 1, [field]: "first" }],
+    });
+    const tap = datatap({ destination: postgres({ connectionString: databaseUrl, schema }) });
+
+    await tap.run(records);
+
+    await select(`ALTER TABLE "${schema}".records DROP COLUMN "${identifier(field)}"`);
+
+    await expect(tap.run(records)).rejects.toThrow(field);
+  });
+
+  it("answers absent, not an error, when the schema it works in is gone", async () => {
+    const schema = freshSchema();
+    const connection = await postgres({ pool, schema }).connect();
+
+    await select(`DROP SCHEMA "${schema}" CASCADE`);
+
+    expect(
+      await connection.observe(
+        {
+          name: "records",
+          writeDisposition: "append",
+          columns: [{ name: "id", type: "bigint", primaryKey: false }],
+        },
+        new AbortController().signal,
+      ),
+    ).toStrictEqual({ kind: "absent" });
+
+    await connection.close();
   });
 
   it("leaves a pool you pass in open", async () => {

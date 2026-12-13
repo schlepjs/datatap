@@ -1,4 +1,5 @@
 import { datatap, resource, RunError } from "@datatap/core";
+import { createTable } from "@datatap/sql";
 import { describeDestinationContract } from "@datatap/testing";
 import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest";
 import { Effect, Predicate, Schema } from "effect";
@@ -6,14 +7,15 @@ import { createPool } from "mysql2/promise";
 import type { Pool } from "mysql2/promise";
 import { inject } from "vite-plus/test";
 
+import { mysqlDialect } from "./dialect.ts";
 import { statuses } from "./locks.test-utils.ts";
 import { mysql } from "./mysql.ts";
 import {
   freshName,
   quoted,
   readbackPool,
-  readMysqlRows,
   readStateTables,
+  readTableRows,
   readTimestampColumn,
   select,
   withPool,
@@ -61,17 +63,47 @@ describe("mysql conformance", () => {
     name: "mysql",
     supportsMerge: true,
     supportsDelete: true,
-    runs: { differential: 15, text: 20, int64: 20, timestamp: 40 },
+    supportsDrift: true,
+    supportsHandEdits: true,
+    runs: { differential: 15, text: 20, int64: 20, timestamp: 40, drift: 10 },
     create: async () => {
       const shared = requirePool();
       const database = freshName("contract");
 
       return {
         destination: mysql({ uri: mysqlUrl, database }),
-        readRows: (table) => readMysqlRows(shared, database, table),
+        readRows: (table) => readTableRows(shared, database, table),
         readStateTables: () => readStateTables(shared, database),
         readTimestampColumn: (table, column) =>
           readTimestampColumn(shared, database, table, column),
+        dropTable: async (table) => {
+          await shared.query(`DROP TABLE ${quoted(database)}.${quoted(table)}`);
+        },
+        dropState: async (table) => {
+          await shared.query(
+            `DELETE FROM ${quoted(database)}.\`_datatap_state\` WHERE table_name = ?`,
+            [table],
+          );
+        },
+        createTable: async (table, columns, primaryKey) => {
+          await shared.query(`CREATE DATABASE IF NOT EXISTS ${quoted(database)}`);
+          await shared.query(
+            createTable(mysqlDialect(database), {
+              name: table,
+              writeDisposition: primaryKey.length > 0 ? "merge" : "append",
+              columns: columns.map((name) => ({
+                name,
+                type: "bigint",
+                primaryKey: primaryKey.includes(name),
+              })),
+            }).sql,
+          );
+        },
+        dropColumn: async (table, column) => {
+          await shared.query(
+            `ALTER TABLE ${quoted(database)}.${quoted(table)} DROP COLUMN ${quoted(column)}`,
+          );
+        },
       };
     },
   });

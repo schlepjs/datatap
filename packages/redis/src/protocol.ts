@@ -1,5 +1,11 @@
 import type { Row, TableSchema } from "@datatap/core";
-import { attempt, attemptPromise, DriverError } from "@datatap/core/internal";
+import {
+  attempt,
+  attemptPromise,
+  DriverError,
+  hasNoRows,
+  observeInState,
+} from "@datatap/core/internal";
 import type { EffectConnection, EffectTransaction } from "@datatap/core/internal";
 import { Effect, Random, Schema } from "effect";
 
@@ -201,6 +207,8 @@ const transaction = (client: RedisClient, keys: Keyspace, entries: Entries): Eff
   });
 
   return {
+    observe: observeInState,
+    hasRows: hasNoRows,
     claim: Effect.fnUntraced(function* (table: string) {
       if (phase.kind !== "idle") {
         return yield* new DriverError({
@@ -256,6 +264,7 @@ export const connection = (
   keys: Keyspace,
   entries: Entries,
 ): EffectConnection => ({
+  observe: observeInState,
   readState: (table) =>
     attemptPromise(() => client.sendCommand(["HGET", keys.state(table), "state"])).pipe(
       Effect.flatMap(decodeState),

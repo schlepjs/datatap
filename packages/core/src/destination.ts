@@ -1,4 +1,5 @@
 import type { FailureClassification } from "./failure.ts";
+import type { ObservedTable } from "./observed.ts";
 import type { SchemaChange as SchemaChangeSchema } from "./outcomes.ts";
 import type { TableSchema } from "./schema/types.ts";
 
@@ -8,6 +9,8 @@ export type SchemaChange = typeof SchemaChangeSchema.Type;
 
 export interface DestinationTransaction {
   readonly claim: (table: string, signal: AbortSignal) => Promise<string | undefined>;
+  readonly observe: (expected: TableSchema) => Promise<ObservedTable>;
+  readonly hasRows: (table: string) => Promise<boolean>;
   readonly applySchemaChanges: (changes: ReadonlyArray<SchemaChange>) => Promise<void>;
   readonly truncate: (table: TableSchema) => Promise<void>;
   readonly insert: (table: TableSchema, rows: ReadonlyArray<Row>) => Promise<void>;
@@ -20,6 +23,7 @@ export interface DestinationTransaction {
 
 export interface DestinationConnection {
   readonly readState: (table: string, signal: AbortSignal) => Promise<string | undefined>;
+  readonly observe: (expected: TableSchema, signal: AbortSignal) => Promise<ObservedTable>;
   readonly begin: () => Promise<DestinationTransaction>;
   readonly close: () => Promise<void>;
 }

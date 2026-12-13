@@ -3,6 +3,7 @@ import { clickhouseInvariants, clickhouseSteps } from "./clickhouse/checks.ts";
 import type { Evidence } from "./checker.ts";
 import { FIRST_CURSOR, START, TOUCHED_CURSOR } from "./cursors.ts";
 import { deleteSteps } from "./deletes/checks.ts";
+import { driftSteps } from "./drift/checks.ts";
 import { dependentSteps } from "./dependent.checks.ts";
 import { redisInvariants, redisSteps } from "./redis/checks.ts";
 import { resumeSteps, servedOrders } from "./resume.checks.ts";
@@ -398,6 +399,7 @@ const STEPS = new Map<string, Step>([
   ...dependentSteps,
   ...searchSteps,
   ...deleteSteps,
+  ...driftSteps,
   ...graphqlSteps,
   ...sqlSourceSteps,
   ...fileSourceSteps,

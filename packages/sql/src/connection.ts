@@ -5,6 +5,7 @@ import { DateTime, Effect, Schema } from "effect";
 import { SqlDriver } from "./driver.ts";
 import type { OpenTransaction } from "./driver.ts";
 import type { SqlStatement } from "./statement.ts";
+import { observeTable, tableHasRows } from "./observe.ts";
 import { readState, writeState } from "./state.ts";
 import { deleteRows } from "./delete.ts";
 import { schemaChange, truncate } from "./tables.ts";
@@ -65,6 +66,8 @@ export const sqlConnection = Effect.gen(function* () {
         Effect.suspend(() => (phase.kind === "idle" ? open(table) : Effect.void)).pipe(
           Effect.andThen(storedState(table)),
         ),
+      observe: (expected) => observeTable(driver, expected),
+      hasRows: (table) => tableHasRows(driver, table),
       applySchemaChanges: (changes) =>
         executeAll(changes.flatMap((change) => schemaChange(dialect, change))),
       truncate: (table) => driver.execute(truncate(dialect, table)),
@@ -81,6 +84,7 @@ export const sqlConnection = Effect.gen(function* () {
   };
 
   const connection: EffectConnection = {
+    observe: (expected) => observeTable(driver, expected),
     readState: (table) =>
       driver
         .query(dialect.stateTableExists)

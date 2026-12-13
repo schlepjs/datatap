@@ -14,15 +14,10 @@ import type { SqlStatement } from "@datatap/sql";
 import { DateTime, Effect, Schema } from "effect";
 
 import { MysqlClient } from "./connection.ts";
-import {
-  databaseExists,
-  datetimeOf,
-  mysqlDialect,
-  storedKeyTypes,
-  storedTypes,
-} from "./dialect.ts";
+import { databaseExists, datetimeOf, mysqlDialect } from "./dialect.ts";
 import { identifier, quote } from "./identifiers.ts";
 import { acquireLock, releaseLock } from "./lock-statements.ts";
+import { firstRow, observation, storedTypeOf } from "./observation.ts";
 import {
   createStage,
   deleteStaged,
@@ -127,6 +122,12 @@ export const mysqlConnection = Effect.gen(function* () {
       Effect.map((rows) => rows[0]?.state),
     );
 
+  const observeTable = (expected: TableSchema, staged: ReadonlyArray<SchemaChange>) =>
+    ask(listColumns(database, expected.name)).pipe(
+      Effect.flatMap(decodeColumns),
+      Effect.map((real) => observation(expected, real, staged)),
+    );
+
   const ensureColumns = Effect.fnUntraced(function* (change: SchemaChange) {
     const { table } = change;
     const stored = new Map(
@@ -142,10 +143,7 @@ export const mysqlConnection = Effect.gen(function* () {
 
     for (const column of columns) {
       const present = stored.get(identifier(column.name));
-      const expected =
-        table.writeDisposition === "merge" && column.primaryKey
-          ? storedKeyTypes[column.type]
-          : storedTypes[column.type];
+      const expected = storedTypeOf(table, column);
 
       if (present === undefined) {
         yield* run(addColumn(dialect, table, column));
@@ -178,7 +176,7 @@ export const mysqlConnection = Effect.gen(function* () {
       Effect.suspend(() =>
         phase.kind === "claimed"
           ? use(phase)
-          : Effect.fail(failure("A MySQL transaction writes only after it claims its table.")),
+          : Effect.fail(failure("A MySQL transaction works on its table only after it claims it.")),
       );
 
     const update = (change: (open: Claimed) => Claimed) =>
@@ -300,6 +298,9 @@ export const mysqlConnection = Effect.gen(function* () {
         Effect.suspend(() => (phase.kind === "idle" ? acquire(table) : Effect.void)).pipe(
           Effect.andThen(storedState(table)),
         ),
+      observe: (expected) => claimed((open) => observeTable(expected, open.changes)),
+      hasRows: (table) =>
+        claimed(() => ask(firstRow(dialect, table)).pipe(Effect.map(({ length }) => length > 0))),
       applySchemaChanges: (changes) =>
         update((open) => ({ ...open, changes: [...open.changes, ...changes] })),
       truncate: (table) => update((open) => ({ ...open, emptied: table })),
@@ -325,6 +326,7 @@ export const mysqlConnection = Effect.gen(function* () {
 
   const connection: EffectConnection = {
     readState: storedState,
+    observe: (expected) => observeTable(expected, []),
     begin: Effect.sync(transaction),
   };
 

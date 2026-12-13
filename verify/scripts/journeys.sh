@@ -11,10 +11,10 @@ usage() {
   exit 2
 }
 
-ALL_JOURNEYS="windows crash resume deadline incremental failure schema overlap-subset overlap-locked overlap-concurrent cancel cancel-lock cancel-commit destination-failure dependent dependent-drop dependent-concurrent search graphql graphql-resume graphql-throttled graphql-dependent graphql-nested deletes sql-source-sqlite sql-source-duckdb sql-source-postgres sql-source-mysql file-source pending-apply pending-final crash-open-stage"
+ALL_JOURNEYS="drift windows crash resume deadline incremental failure schema overlap-subset overlap-locked overlap-concurrent cancel cancel-lock cancel-commit destination-failure dependent dependent-drop dependent-concurrent search graphql graphql-resume graphql-throttled graphql-dependent graphql-nested deletes sql-source-sqlite sql-source-duckdb sql-source-postgres sql-source-mysql file-source pending-apply pending-final crash-open-stage"
 FILE_JOURNEYS="crash resume deadline incremental failure schema overlap-concurrent cancel destination-failure dependent dependent-drop dependent-concurrent search graphql graphql-resume graphql-throttled graphql-dependent graphql-nested deletes sql-source-sqlite sql-source-duckdb sql-source-postgres sql-source-mysql file-source"
-DUCKDB_JOURNEYS="windows crash resume deadline incremental failure schema overlap-locked cancel cancel-lock destination-failure dependent dependent-drop dependent-concurrent search graphql graphql-resume graphql-throttled graphql-dependent graphql-nested deletes sql-source-sqlite sql-source-duckdb sql-source-postgres sql-source-mysql file-source"
-CLICKHOUSE_JOURNEYS="windows crash resume deadline incremental failure schema overlap-subset overlap-locked overlap-concurrent cancel cancel-commit destination-failure dependent dependent-drop dependent-concurrent search graphql graphql-resume graphql-throttled graphql-dependent graphql-nested deletes sql-source-sqlite sql-source-duckdb sql-source-postgres sql-source-mysql file-source pending-apply pending-final crash-open-stage"
+DUCKDB_JOURNEYS="drift windows crash resume deadline incremental failure schema overlap-locked cancel cancel-lock destination-failure dependent dependent-drop dependent-concurrent search graphql graphql-resume graphql-throttled graphql-dependent graphql-nested deletes sql-source-sqlite sql-source-duckdb sql-source-postgres sql-source-mysql file-source"
+CLICKHOUSE_JOURNEYS="drift windows crash resume deadline incremental failure schema overlap-subset overlap-locked overlap-concurrent cancel cancel-commit destination-failure dependent dependent-drop dependent-concurrent search graphql graphql-resume graphql-throttled graphql-dependent graphql-nested deletes sql-source-sqlite sql-source-duckdb sql-source-postgres sql-source-mysql file-source pending-apply pending-final crash-open-stage"
 CLICKHOUSE_ONLY_JOURNEYS="pending-apply pending-final crash-open-stage"
 REDIS_JOURNEYS="crash-open-stage windows crash resume deadline incremental failure schema overlap-subset overlap-concurrent cancel destination-failure dependent dependent-drop dependent-concurrent search graphql graphql-resume graphql-throttled graphql-dependent graphql-nested deletes sql-source-sqlite sql-source-duckdb sql-source-postgres sql-source-mysql file-source"
 SERIAL_JOURNEYS="deadline"
@@ -37,6 +37,9 @@ clickhouse_skip_reason() {
 }
 redis_skip_reason() {
   case "$1" in
+    drift)
+      echo "Redis keeps each row under its own key and the state in one hash, so there is no separate table to drop or make by hand"
+      ;;
     overlap-locked | cancel-lock)
       echo "the Redis destination takes no lock, so a second run has nothing to wait on"
       ;;
@@ -53,6 +56,9 @@ clickhouse_only_reason() {
 }
 files_skip_reason() {
   case "$1" in
+    drift)
+      echo "a filesystem or S3 table is its manifest and state object with no separate table, so there is nothing to drop or make by hand"
+      ;;
     overlap-subset | overlap-locked | cancel-lock | cancel-commit)
       echo "the filesystem destination uses optimistic concurrency with no database lock or held commit"
       ;;
@@ -873,6 +879,30 @@ journey_pending_apply() {
 
 journey_pending_final() {
   pending_then_rerun pending-final 4
+}
+
+drift_edit() {
+  edit_step="$1"
+  shift
+  # shellcheck disable=SC2086
+  node "$harness" edit "$@" $target >>"$evidence/drift-$edit_step.edit.log" 2>&1 || {
+    echo "FAIL drift/$edit_step.edit: edit $* failed, see drift-$edit_step.edit.log" | tee -a "$checks_log"
+    broken=1
+  }
+}
+
+journey_drift() {
+  plain_step drift load
+  drift_edit rebuilt drop-table orders
+  plain_step drift rebuilt
+  drift_edit no-state drop-state customers
+  plain_step drift no-state
+  drift_edit adopted drop-table customers
+  drift_edit adopted create-table customers
+  plain_step drift adopted
+  plain_step drift key-change -- --order-key id,customer_id
+  drift_edit key-rebuilt drop-table orders
+  plain_step drift key-rebuilt -- --order-key id,customer_id
 }
 
 journey_windows() {

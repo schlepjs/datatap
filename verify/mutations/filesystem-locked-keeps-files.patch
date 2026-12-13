@@ -1,16 +1,16 @@
 description: filesystem keeps the files of a run whose state write found the local state lock held.
 --- a/packages/filesystem/src/filesystem.ts
 +++ b/packages/filesystem/src/filesystem.ts
-@@ -1,7 +1,7 @@
- import type { Destination, Row, TableSchema } from "@datatap/core";
- import { DriverError, attempt, attemptPromise, fromEffect } from "@datatap/core/internal";
+@@ -8,7 +8,7 @@
+   observeInState,
+ } from "@datatap/core/internal";
  import type { EffectTransaction } from "@datatap/core/internal";
 -import { Clock, Effect, Random } from "effect";
 +import { Clock, Effect, Predicate, Random } from "effect";
  
  import { createEncoder } from "./encoding.ts";
  import type { FileEncoder, FileFormat } from "./encoding.ts";
-@@ -351,12 +351,14 @@
+@@ -368,13 +368,15 @@
        storage.write(stateKey(table), body, { ifVersion: base.version }),
      ).pipe(
        Effect.catch((error) =>
@@ -20,6 +20,7 @@ description: filesystem keeps the files of a run whose state write found the loc
 -              runKeys(),
 -              "Could not remove the files of a run that lost a state conflict",
 -            ).pipe(Effect.andThen(Effect.fail(error)))
+-          : confirmWritten(table, state, manifest, error),
 +        Predicate.isTagged(error.cause, "StateLocked")
 +          ? Effect.fail(error)
 +          : isConflict(error)
@@ -28,6 +29,7 @@ description: filesystem keeps the files of a run whose state write found the loc
 +                runKeys(),
 +                "Could not remove the files of a run that lost a state conflict",
 +              ).pipe(Effect.andThen(Effect.fail(error)))
-           : confirmWritten(table, state, manifest, error),
++            : confirmWritten(table, state, manifest, error),
        ),
      );
+     yield* removeFiles(storage, manifest.obsolete, "Could not remove files that a commit replaced");

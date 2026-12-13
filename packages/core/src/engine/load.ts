@@ -1,23 +1,27 @@
-import { Clock, Effect, Pull, Schema, Stream } from "effect";
-import type { NonEmptyReadonlyArray } from "effect/Array";
+import { Clock, Effect, Stream } from "effect";
 
-import type { Row, SchemaChange } from "../destination.ts";
-import { DataError, StateError, TableTakenOver } from "../errors.ts";
+import type { SchemaChange } from "../destination.ts";
+import { DataError, DestinationError, TableTakenOver } from "../errors.ts";
 import { describeCause } from "../failure.ts";
 import type { ResourceResult } from "../outcomes.ts";
 import { positionOf } from "../position.ts";
 import type { Resource } from "../resource.ts";
 import { evolveTable } from "../schema/evolve.ts";
+import type { Evolution } from "../schema/evolve.ts";
 import type { StoredState, TableSchema } from "../schema/types.ts";
-import { StateJson } from "../state.ts";
 import { whenCancelled } from "../abort.ts";
 import { DestinationClient } from "./client.ts";
 import type { TransactionClient } from "./client.ts";
 import { admitBatch, extractItems } from "./extract.ts";
-import { primaryKeyOf } from "./fingerprint.ts";
 import { makeCursorTracker } from "./incremental.ts";
 import type { CursorTracker } from "./incremental.ts";
+import { itemReader } from "./item-reader.ts";
+import type { ItemReader } from "./item-reader.ts";
+import { keyOf, lastOperationPerKey } from "./operations.ts";
 import { Progress } from "./progress.ts";
+import { applicable, changedUnderneath, reconcile } from "./reconcile.ts";
+import { decodeState, EMPTY_STATE, sameProgress, serializeState } from "./stored.ts";
+import type { StoredProgress } from "./stored.ts";
 
 export interface LoadContext {
   readonly loadId: string;
@@ -27,8 +31,6 @@ export interface LoadContext {
   readonly deadlineAt: number | undefined;
   readonly signal: AbortSignal;
 }
-
-type StoredProgress = NonNullable<StoredState["progress"]>;
 
 interface Written {
   readonly rowCount: number;
@@ -64,83 +66,10 @@ const carryAfter = (carry: Carry, closed: Closed): Carry => ({
   schemaChanges: [...carry.schemaChanges, ...closed.schemaChanges],
 });
 
-interface Operation {
-  readonly row: Row;
-  readonly deleted: boolean;
-}
-
-const lastOperationPerKey = (operations: ReadonlyArray<Operation>, table: TableSchema) => [
-  ...new Map(
-    operations.map((operation) => [primaryKeyOf(table, operation.row), operation]),
-  ).values(),
-];
-
-const keyOf = (table: TableSchema, row: Row): Row =>
-  Object.fromEntries(
-    table.columns
-      .filter(({ primaryKey }) => primaryKey)
-      .map(({ name }) => [name, row[name] ?? null]),
-  );
-
-const sameProgress = (left: StoredProgress | undefined, right: StoredProgress | undefined) =>
-  left?.loadId === right?.loadId && left?.position === right?.position;
-
-const EMPTY_STATE: StoredState = { version: 2 };
-
-const decodeState = (table: string, stored: string | undefined) =>
-  stored === undefined
-    ? Effect.succeed(EMPTY_STATE)
-    : Schema.decodeEffect(StateJson)(stored).pipe(
-        Effect.mapError(
-          (cause) =>
-            new StateError({
-              table,
-              message: `The stored state of table "${table}" is not valid datatap state.`,
-              cause,
-            }),
-        ),
-      );
-
-const serializeState = (table: string, state: StoredState) =>
-  Schema.encodeEffect(StateJson)(state).pipe(
-    Effect.mapError(
-      (cause) =>
-        new StateError({
-          table,
-          message: `The state of table "${table}" could not be serialized.`,
-          cause,
-        }),
-    ),
-  );
-
 export const pastDeadline = ({ deadlineAt }: LoadContext) =>
   deadlineAt === undefined
     ? Effect.succeed(false)
     : Effect.map(Clock.currentTimeMillis, (now) => now >= deadlineAt);
-
-interface ItemReader<E> {
-  readonly next: Effect.Effect<ReadonlyArray<unknown> | undefined, E>;
-  readonly unread: (items: ReadonlyArray<unknown>) => void;
-}
-
-const itemReader = <E>(pull: Pull.Pull<NonEmptyReadonlyArray<unknown>, E>): ItemReader<E> => {
-  let leftover: ReadonlyArray<unknown> = [];
-
-  return {
-    next: Effect.suspend(() => {
-      const unread = leftover;
-
-      leftover = [];
-
-      return unread.length > 0
-        ? Effect.succeed(unread)
-        : pull.pipe(Pull.catchDone(() => Effect.undefined));
-    }),
-    unread: (items: ReadonlyArray<unknown>) => {
-      leftover = items;
-    },
-  };
-};
 
 export const loadResource = Effect.fn("loadResource")(function* (
   context: LoadContext,
@@ -164,20 +93,61 @@ export const loadResource = Effect.fn("loadResource")(function* (
 
   yield* progress.report({ kind: "resource-started", resource: resource.name });
 
-  const hint = yield* client.readState(resource.table).pipe(
+  const failure = (plan: { readonly message: string; readonly hint: string }) =>
+    new DataError({ resource: resource.name, message: plan.message, hint: plan.hint });
+
+  const tableChanged = (message: string) =>
+    new DestinationError({
+      destination: client.destination,
+      operation: "claim a table",
+      message,
+      kind: "transient",
+      hint: "Run again. The next run starts from the table as it is now.",
+      cause: new Error(message),
+    });
+
+  const recorded = yield* client.readState(resource.table).pipe(
     Effect.raceFirst(whenCancelled(context.signal)),
     Effect.flatMap((stored) => decodeState(resource.table, stored)),
   );
+  const recordedSchema = recorded.schema;
+  const hintPlan =
+    recordedSchema === undefined
+      ? undefined
+      : reconcile({
+          table: resource.table,
+          stored: recordedSchema,
+          observed: yield* client
+            .observe(recordedSchema)
+            .pipe(Effect.raceFirst(whenCancelled(context.signal))),
+          hasRows: false,
+          emptiesTable,
+        });
+
+  if (hintPlan?.kind === "fail") {
+    return yield* failure(hintPlan);
+  }
+
+  const hint = hintPlan?.kind === "recreate" ? EMPTY_STATE : recorded;
   const resumed = context.restart || emptiesTable ? undefined : hint.progress;
   const startedFrom =
     resumed === undefined
       ? makeCursorTracker(resource, storedCursor(hint))?.lastValue
       : resumed.startedFrom;
+  const startsFromState =
+    resumed !== undefined ||
+    (resource.cursor !== undefined && storedCursor(hint)?.field === resource.cursor.field);
+  const nothingStored: TableSchema = {
+    name: resource.table,
+    writeDisposition: resource.write,
+    columns: [],
+  };
 
   const loadTransaction = Effect.fnUntraced(function* <E>(
     transaction: TransactionClient,
     items: ItemReader<E>,
     carry: Carry,
+    continuing: boolean,
   ) {
     let claimed: Claim | undefined;
     let pending: Array<unknown> = [];
@@ -219,14 +189,58 @@ export const loadResource = Effect.fn("loadResource")(function* (
     };
 
     const claimTable = Effect.fnUntraced(function* () {
-      const current = yield* decodeState(resource.table, yield* transaction.claim(resource.table));
+      const stored = yield* decodeState(resource.table, yield* transaction.claim(resource.table));
 
-      if (!sameProgress(current.progress, carry.progress)) {
+      if (!sameProgress(stored.progress, carry.progress)) {
         return yield* new TableTakenOver({ table: resource.table });
       }
 
-      if (emptiesTable && current.schema !== undefined) {
-        yield* transaction.truncate(current.schema);
+      const observed = yield* transaction.observe(stored.schema ?? nothingStored);
+      const hasRows =
+        stored.schema === undefined &&
+        observed.kind === "present" &&
+        (yield* transaction.hasRows(resource.table));
+      const plan = reconcile({
+        table: resource.table,
+        stored: stored.schema,
+        observed,
+        hasRows,
+        emptiesTable,
+      });
+
+      if (plan.kind === "fail") {
+        return yield* failure(plan);
+      }
+
+      if (
+        changedUnderneath(plan, {
+          dependsOnState: continuing || startsFromState,
+          vouched: recordedSchema !== undefined || stored.schema !== undefined,
+        })
+      ) {
+        return yield* tableChanged(
+          `Table "${resource.table}" is no longer the table that resource "${resource.name}" started from, so datatap stopped before it wrote anything.`,
+        );
+      }
+
+      const current = plan.kind === "recreate" ? EMPTY_STATE : stored;
+
+      if (current.schema !== undefined) {
+        if (plan.kind === "sync" && plan.addBack.length > 0) {
+          const addBack = new Set(plan.addBack);
+          const restored: SchemaChange = {
+            kind: "add-columns",
+            table: current.schema,
+            columns: current.schema.columns.filter(({ name }) => addBack.has(name)),
+          };
+
+          yield* transaction.applySchemaChanges([restored]);
+          written = { ...written, schemaChanges: [...written.schemaChanges, restored] };
+        }
+
+        if (emptiesTable) {
+          yield* transaction.truncate(current.schema);
+        }
       }
 
       const claim: Claim = {
@@ -244,6 +258,34 @@ export const loadResource = Effect.fn("loadResource")(function* (
       claimed === undefined ? claimTable() : Effect.succeed(claimed),
     );
 
+    const applyChanges = Effect.fnUntraced(function* (evolution: Evolution) {
+      if (evolution.changes.length === 0) {
+        return evolution.changes;
+      }
+
+      const verdict = applicable(
+        resource.table,
+        evolution.changes,
+        yield* transaction.observe(evolution.table),
+      );
+
+      if (verdict.kind === "fail") {
+        return yield* failure(verdict);
+      }
+
+      if (verdict.kind === "vanished") {
+        return yield* tableChanged(
+          `Table "${resource.table}" disappeared while resource "${resource.name}" was loading it, so datatap stopped before it wrote anything more.`,
+        );
+      }
+
+      if (verdict.changes.length > 0) {
+        yield* transaction.applySchemaChanges(verdict.changes);
+      }
+
+      return verdict.changes;
+    });
+
     const flush = Effect.fnUntraced(function* () {
       const batch = pending;
 
@@ -258,10 +300,7 @@ export const loadResource = Effect.fn("loadResource")(function* (
 
       const evolution = yield* evolveTable(open.table, resource, records, context.loadId);
 
-      if (evolution.changes.length > 0) {
-        yield* transaction.applySchemaChanges(evolution.changes);
-      }
-
+      const changes = yield* applyChanges(evolution);
       const flags = yield* markDeleted(records);
       const deletedCount = flags.filter(Boolean).length;
       const liveCount = evolution.rows.length - deletedCount;
@@ -293,7 +332,7 @@ export const loadResource = Effect.fn("loadResource")(function* (
       written = {
         rowCount: written.rowCount + liveCount,
         deletedCount: written.deletedCount + deletedCount,
-        schemaChanges: [...written.schemaChanges, ...evolution.changes],
+        schemaChanges: [...written.schemaChanges, ...changes],
       };
 
       yield* progress.report({
@@ -403,16 +442,20 @@ export const loadResource = Effect.fn("loadResource")(function* (
       ),
     );
     let carry: Carry = {
-      progress: hint.progress,
+      progress: recorded.progress,
       tracker: undefined,
       rowCount: 0,
       deletedCount: 0,
       schemaChanges: [],
     };
 
+    let continuing = false;
+
     for (;;) {
       const ended = yield* client
-        .transaction(context.signal, (transaction) => loadTransaction(transaction, items, carry))
+        .transaction(context.signal, (transaction) =>
+          loadTransaction(transaction, items, carry, continuing),
+        )
         .pipe(Effect.catchTag("TableTakenOver", () => Effect.succeed(TAKEN_OVER)));
 
       if (ended.end === "taken-over") {
@@ -420,6 +463,7 @@ export const loadResource = Effect.fn("loadResource")(function* (
       }
 
       carry = carryAfter(carry, ended);
+      continuing = true;
 
       if (ended.end === "complete") {
         return result("loaded", carry);

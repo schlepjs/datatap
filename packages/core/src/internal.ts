@@ -2,6 +2,7 @@ import { Cause, Effect, Exit, Schema, Scope } from "effect";
 
 import type { Destination, Row, SchemaChange } from "./destination.ts";
 import type { FailureClassification } from "./failure.ts";
+import type { ObservedTable } from "./observed.ts";
 import type { TableSchema } from "./schema/types.ts";
 
 export { compare as compareCursorValues } from "./engine/incremental.ts";
@@ -26,8 +27,15 @@ export const attemptPromise = <A>(run: () => PromiseLike<A>) =>
 
 type Operation<A> = Effect.Effect<A, DriverError>;
 
+export const observeInState = (_expected: TableSchema): Operation<ObservedTable> =>
+  Effect.succeed({ kind: "in-state" });
+
+export const hasNoRows = (_table: string): Operation<boolean> => Effect.succeed(false);
+
 export interface EffectTransaction {
   readonly claim: (table: string) => Operation<string | undefined>;
+  readonly observe: (expected: TableSchema) => Operation<ObservedTable>;
+  readonly hasRows: (table: string) => Operation<boolean>;
   readonly applySchemaChanges: (changes: ReadonlyArray<SchemaChange>) => Operation<void>;
   readonly truncate: (table: TableSchema) => Operation<void>;
   readonly insert: (table: TableSchema, rows: ReadonlyArray<Row>) => Operation<void>;
@@ -40,6 +48,7 @@ export interface EffectTransaction {
 
 export interface EffectConnection {
   readonly readState: (table: string) => Operation<string | undefined>;
+  readonly observe: (expected: TableSchema) => Operation<ObservedTable>;
   readonly begin: Operation<EffectTransaction>;
 }
 
@@ -81,12 +90,16 @@ export const fromEffect = (
     return {
       readState: (table, signal) =>
         untilAborted("to read state", connection.readState(table), signal),
+      observe: (expected, signal) =>
+        untilAborted("to observe a table", connection.observe(expected), signal),
       begin: async () => {
         const transaction = await run(connection.begin);
         const remove = transaction.delete?.bind(transaction);
 
         return {
           claim: (table, signal) => untilAborted("for a lock", transaction.claim(table), signal),
+          observe: (expected) => run(transaction.observe(expected)),
+          hasRows: (table) => run(transaction.hasRows(table)),
           applySchemaChanges: (changes) => run(transaction.applySchemaChanges(changes)),
           truncate: (table) => run(transaction.truncate(table)),
           insert: (table, rows) => run(transaction.insert(table, rows)),

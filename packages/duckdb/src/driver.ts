@@ -6,7 +6,7 @@ import { Effect, Exit, Layer, Schema, Scope } from "effect";
 import { appendWriter } from "./append.ts";
 import { DuckdbConnection } from "./connection.ts";
 import type { DuckdbLocation } from "./connection.ts";
-import { duckdbDialect } from "./dialect.ts";
+import { duckdbCatalog, duckdbDialect } from "./dialect.ts";
 import { locksOf } from "./locks.ts";
 
 const DatabaseFile = Schema.Tuple([Schema.Struct({ path: Schema.NullOr(Schema.String) })]);
@@ -77,6 +77,7 @@ export const duckdbDriver = (location: DuckdbLocation) =>
 
       return SqlDriver.of({
         dialect: duckdbDialect,
+        catalog: duckdbCatalog,
         execute,
         write: appendWriter(connection),
         query,
