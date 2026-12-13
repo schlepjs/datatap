@@ -208,8 +208,8 @@ catalogs:
       specifier: 0.77.1
       version: 0.77.1
     '@effect/vitest':
-      specifier: 4.2.0
-      version: 4.2.0
+      specifier: 4.2.1
+      version: 4.2.1
     '@interfere/landmines':
       specifier: 0.4.0
       version: 0.4.0
@@ -241,8 +241,8 @@ catalogs:
       specifier: 5.1.2
       version: 5.1.2
     effect:
-      specifier: 4.2.0
-      version: 4.2.0
+      specifier: 4.2.1
+      version: 4.2.1
     hyparquet:
       specifier: 1.34.1
       version: 1.34.1
@@ -308,7 +308,7 @@ importers:
         version: 0.77.1
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2)
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2)
       '@interfere/landmines':
         specifier: 'catalog:'
         version: 0.4.0(oxlint@1.97.0(vite-plus@1.10.0(@arethetypeswrong/core@0.18.5)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(jiti@2.7.0)(msw@3.0.8(@types/node@26.6.11)(@voidzero-dev/vite-plus-core@8.4.2000(@arethetypeswrong/core@0.18.5)(@types/node@26.6.11)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1)))
@@ -326,7 +326,7 @@ importers:
         version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
       knip:
         specifier: 'catalog:'
         version: 6.55.0(@clack/prompts@1.9.0)
@@ -381,7 +381,7 @@ importers:
     dependencies:
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
     devDependencies:
       '@clickhouse/client':
         specifier: 'catalog:'
@@ -394,7 +394,7 @@ importers:
         version: link:../../testing
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2)
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2)
       '@testcontainers/clickhouse':
         specifier: 'catalog:'
         version: 12.2.2(bare-buffer@3.7.3)
@@ -409,11 +409,11 @@ importers:
     dependencies:
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2)
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2)
       vite-plus:
         specifier: 'catalog:'
         version: 1.10.0(@arethetypeswrong/core@0.18.5)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(jiti@2.7.0)(msw@3.0.8(@types/node@26.6.11)(@voidzero-dev/vite-plus-core@8.4.2000(@arethetypeswrong/core@0.18.5)(@types/node@26.6.11)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1)
@@ -477,7 +477,7 @@ importers:
         version: link:../sql
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
     devDependencies:
       '@datatap/core':
         specifier: workspace:*
@@ -490,7 +490,7 @@ importers:
         version: 2.0.1-r.1
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2)
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11
@@ -502,7 +502,7 @@ importers:
     dependencies:
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
       hyparquet:
         specifier: 'catalog:'
         version: 1.34.1
@@ -524,7 +524,7 @@ importers:
         version: 2.0.1-r.1
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2)
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11
@@ -545,14 +545,14 @@ importers:
         version: 1.1.0
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
     devDependencies:
       '@datatap/core':
         specifier: workspace:*
         version: link:../core
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2)
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2)
       msw:
         specifier: 'catalog:'
         version: 3.0.8(@types/node@26.6.11)(@voidzero-dev/vite-plus-core@8.4.2000(@arethetypeswrong/core@0.18.5)(@types/node@26.6.11)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2)
@@ -567,7 +567,7 @@ importers:
         version: link:../sql
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
     devDependencies:
       '@datatap/core':
         specifier: workspace:*
@@ -577,7 +577,7 @@ importers:
         version: link:../../testing
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2)
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2)
       '@testcontainers/mysql':
         specifier: 'catalog:'
         version: 12.2.2(bare-buffer@3.7.3)
@@ -598,7 +598,7 @@ importers:
         version: link:../sql
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
     devDependencies:
       '@datatap/core':
         specifier: workspace:*
@@ -608,7 +608,7 @@ importers:
         version: link:../../testing
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2)
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2)
       '@testcontainers/postgresql':
         specifier: 'catalog:'
         version: 12.2.2(bare-buffer@3.7.3)
@@ -629,7 +629,7 @@ importers:
     dependencies:
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
     devDependencies:
       '@datatap/core':
         specifier: workspace:*
@@ -639,7 +639,7 @@ importers:
         version: link:../../testing
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2)
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11
@@ -660,14 +660,14 @@ importers:
         version: 1.1.0
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
     devDependencies:
       '@datatap/core':
         specifier: workspace:*
         version: link:../core
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2)
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2)
       msw:
         specifier: 'catalog:'
         version: 3.0.8(@types/node@26.6.11)(@voidzero-dev/vite-plus-core@8.4.2000(@arethetypeswrong/core@0.18.5)(@types/node@26.6.11)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2)
@@ -679,14 +679,14 @@ importers:
     dependencies:
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
     devDependencies:
       '@datatap/core':
         specifier: workspace:*
         version: link:../core
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2)
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2)
       vite-plus:
         specifier: 'catalog:'
         version: 1.10.0(@arethetypeswrong/core@0.18.5)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(jiti@2.7.0)(msw@3.0.8(@types/node@26.6.11)(@voidzero-dev/vite-plus-core@8.4.2000(@arethetypeswrong/core@0.18.5)(@types/node@26.6.11)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1)
@@ -698,7 +698,7 @@ importers:
         version: link:../sql
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
     devDependencies:
       '@datatap/core':
         specifier: workspace:*
@@ -708,7 +708,7 @@ importers:
         version: link:../../testing
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2)
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11
@@ -723,10 +723,10 @@ importers:
         version: link:../packages/core
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2)
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2)
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -761,7 +761,7 @@ importers:
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2)
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11
@@ -770,7 +770,7 @@ importers:
         version: 8.23.1
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
 
 packages:
 
@@ -1278,10 +1278,10 @@ packages:
     resolution: {integrity: sha512-q2R5JNJwHiSu8SL/M28mN3mA4NgDIBfza5ARYhMUmqt0VrRgEizOXim5CIMup60gueULI7gH78t8+38FIppOXA==}
     hasBin: true
 
-  '@effect/vitest@4.2.0':
-    resolution: {integrity: sha512-Aifs7PrGY+6tSYrUjHsnWsdA/DY3RmPiwom0kIbF4U7pf3KwVPe5OllrBhUTQabdFiS4+trc76rPbPEwQBWIfA==}
+  '@effect/vitest@4.2.1':
+    resolution: {integrity: sha512-7F/u/v1xbegPssiyTjGUzpFe2U0V/+jJ4I0KgPPjdc4HNHb35fDPJBWd57Ok8GdT2EDF9n8DIa6EHMcFCCFQfg==}
     peerDependencies:
-      effect: ^4.2.0
+      effect: ^4.2.1
       vitest: 5.1.2
 
   '@emnapi/core@1.11.2':
@@ -3002,8 +3002,8 @@ packages:
   eastasianwidth@0.2.0:
     resolution: {integrity: sha512-I88TYZWc9XiYHRQ4/3c5rjjfgkjhLyW2luGIheGERbNQ6OY7yTybanSpDXZa8y7VUP9YmDcYa+eyq4ca7iLqWA==}
 
-  effect@4.2.0:
-    resolution: {integrity: sha512-F5lnrhVrAME4UWzeguo4Wi7PEKzWB9hLWa23FU1ZN5j3mY0EgJkLw0Oi+7Xu06IS+ek6Lyhop1lT3mN0+f6yvQ==}
+  effect@4.2.1:
+    resolution: {integrity: sha512-8iAVVp7ERkoZ/UnvdLryTMv84qJZTdcBHDJgKuPWsfZNrIvcE+otuWtFeEXvobvCmJqoJ++V18Va7ZjNbF2+xw==}
 
   electron-to-chromium@1.5.495:
     resolution: {integrity: sha512-dZcmtNbDI5oeT9uP9Z+D7h/H5C1mvBewDTLgZgo9WgyPmqOXSt2cmoCK99evPygUOn9lyXZ4w0Eb8APrkBjqBA==}
@@ -4917,9 +4917,9 @@ snapshots:
       '@effect/tsgo-win32-arm64': 0.77.1
       '@effect/tsgo-win32-x64': 0.77.1
 
-  '@effect/vitest@4.2.0(effect@4.2.0)(vitest@5.1.2)':
+  '@effect/vitest@4.2.1(effect@4.2.1)(vitest@5.1.2)':
     dependencies:
-      effect: 4.2.0
+      effect: 4.2.1
       vitest: 5.1.2(@types/node@26.6.11)(@vitest/browser-preview@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(@voidzero-dev/vite-plus-core@8.4.2000(@arethetypeswrong/core@0.18.5)(@types/node@26.6.11)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1))(msw@3.0.8(@types/node@26.6.11)(@voidzero-dev/vite-plus-core@8.4.2000(@arethetypeswrong/core@0.18.5)(@types/node@26.6.11)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))
 
   '@emnapi/core@1.11.2':
@@ -6287,7 +6287,7 @@ snapshots:
 
   eastasianwidth@0.2.0: {}
 
-  effect@4.2.0: {}
+  effect@4.2.1: {}
 
   electron-to-chromium@1.5.495: {}
 
