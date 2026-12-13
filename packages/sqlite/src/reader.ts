@@ -46,15 +46,9 @@ export const sqliteReader = (location: SqliteLocation, busyTimeoutMs: number) =>
 
       return SqlReader.of({
         dialect: sqliteDialect,
-        tables: retryBusy(
-          attempt(() => {
-            const statement = database.prepare(CATALOG);
-
-            statement.setReadBigInts(true);
-
-            return statement.all();
-          }),
-        ).pipe(Effect.flatMap(catalogOf)),
+        tables: retryBusy(attempt(() => database.prepare(CATALOG).all())).pipe(
+          Effect.flatMap(catalogOf),
+        ),
         query: (statement) =>
           retryBusy(
             attempt(() =>
