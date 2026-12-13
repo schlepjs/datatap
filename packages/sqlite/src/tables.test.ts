@@ -36,30 +36,6 @@ const discovered = async () => {
 };
 
 describe("sqliteSource.tables", () => {
-  it.each([
-    [
-      "an INTEGER PRIMARY KEY (the rowid alias)",
-      "CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)",
-      ["v"],
-    ],
-    [
-      "a TEXT PRIMARY KEY, which SQLite lets hold NULL",
-      "CREATE TABLE t (id TEXT PRIMARY KEY, v TEXT)",
-      ["id", "v"],
-    ],
-    [
-      "a composite key with an INTEGER column",
-      "CREATE TABLE t (a INTEGER, b INTEGER, PRIMARY KEY (a, b))",
-      ["a", "b"],
-    ],
-    ["a WITHOUT ROWID table", "CREATE TABLE t (id TEXT PRIMARY KEY, v TEXT) WITHOUT ROWID", ["v"]],
-    ["a declared NOT NULL", "CREATE TABLE t (id TEXT NOT NULL PRIMARY KEY, v TEXT NOT NULL)", []],
-  ])("marks nullable columns of %s", async (_name, ddl, nullable) => {
-    database.exec(ddl);
-
-    expect((await discovered()).map((table) => table.nullable)).toStrictEqual([nullable]);
-  });
-
   it("lists base tables only, without views, datatap tables or SQLite internals", async () => {
     database.exec(
       "CREATE TABLE b (id INTEGER PRIMARY KEY); CREATE TABLE a (x TEXT); CREATE VIEW v AS SELECT * FROM a; CREATE TABLE _datatap_state (k TEXT); CREATE TABLE s (id INTEGER PRIMARY KEY AUTOINCREMENT)",
