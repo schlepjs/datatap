@@ -1,5 +1,6 @@
 import type { CursorValue, Resource, SourceRow, Writes } from "@datatap/core";
 import { sqlSource } from "@datatap/sql";
+import type { DiscoveredTable } from "@datatap/sql";
 
 import { classifyPostgresError } from "./failures.ts";
 import type { PostgresOptions } from "./postgres.ts";
@@ -15,6 +16,9 @@ export type PostgresTableOptions = Writes<SourceRow> & {
 
 export interface PostgresSource {
   readonly table: (name: string, options?: PostgresTableOptions) => Resource;
+  readonly tables: (options?: {
+    readonly configure?: ((table: DiscoveredTable) => PostgresTableOptions | false) | undefined;
+  }) => Promise<ReadonlyArray<Resource>>;
 }
 
 export const postgresSource = (options: PostgresOptions): PostgresSource =>

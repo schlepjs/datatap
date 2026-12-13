@@ -1,8 +1,8 @@
 import { DescribedError } from "@datatap/core";
 import { DriverError } from "@datatap/core/internal";
-import { decimalOf, integerOf, isoTimestamptz, SqlReader } from "@datatap/sql";
+import { decimalOf, integerOf, isoTimestamptz, SqlReader, tablesOfColumns } from "@datatap/sql";
 import type { SourceRow, SourceValue } from "@datatap/sql";
-import { Effect, Layer, Predicate } from "effect";
+import { Effect, Layer, Predicate, Schema } from "effect";
 import { types } from "pg";
 import type { CustomTypesConfig } from "pg";
 
@@ -29,6 +29,26 @@ const parserFor = (oid: number) => {
 
 const READ_TYPES: CustomTypesConfig = { getTypeParser: parserFor };
 
+const CATALOG = `SELECT c.relname AS "table", a.attname AS "column", NOT a.attnotnull AS nullable, k.pos::int AS "keyPosition"
+FROM pg_catalog.pg_class c
+JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+LEFT JOIN pg_catalog.pg_index i ON i.indrelid = c.oid AND i.indisprimary
+LEFT JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, pos) ON k.attnum = a.attnum
+WHERE n.nspname = $1 AND c.relkind IN ('r', 'p') AND left(c.relname, 9) <> '_datatap_'
+ORDER BY c.relname, a.attnum`;
+
+const CatalogRows = Schema.Array(
+  Schema.Struct({
+    table: Schema.String,
+    column: Schema.String,
+    nullable: Schema.Boolean,
+    keyPosition: Schema.NullOr(Schema.Finite),
+  }),
+);
+
+const decodeCatalog = Schema.decodeUnknownEffect(CatalogRows);
+
 export const postgresReader = (location: PostgresLocation, schema: string) =>
   Layer.effect(
     SqlReader,
@@ -47,6 +67,16 @@ export const postgresReader = (location: PostgresLocation, schema: string) =>
 
       return SqlReader.of({
         dialect: postgresDialect(schema),
+        tables: run(CATALOG, [schema]).pipe(
+          Effect.flatMap((result) =>
+            decodeCatalog(result.rows).pipe(Effect.mapError((cause) => new DriverError({ cause }))),
+          ),
+          Effect.map((rows) =>
+            tablesOfColumns(
+              rows.map((row) => ({ ...row, keyPosition: row.keyPosition ?? undefined })),
+            ),
+          ),
+        ),
         query: (statement) =>
           Effect.map(
             run<SourceRow>(statement.sql, statement.values, READ_TYPES),

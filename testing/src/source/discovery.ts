@@ -53,6 +53,23 @@ const rejection = (attempt: Promise<unknown>) =>
     },
   );
 
+const incrementalLoad = async (harness: SourceHarness, fresh: ReadonlyArray<number>) => {
+  const resources = await harness.source.tables({
+    configure: (table) => (table.name === "keyed" ? { cursor: { field: "ts" } } : {}),
+  });
+  const tap = datatap({ destination: memory(), batchSize: 2 });
+
+  await tap.run(resources);
+  await harness.replaceRows(
+    "keyed",
+    fresh.map((id) => row(id, 100 + id)),
+  );
+
+  const [keyed] = (await tap.run(resources)).resources;
+
+  return keyed?.status === "loaded" ? keyed.rowCount : undefined;
+};
+
 export const checkDiscovery = async (
   harness: SourceHarness,
   scenario: typeof DiscoveryScenario.Type,
@@ -95,21 +112,7 @@ export const checkDiscovery = async (
       configure: (table) => (table.name === "keyed" ? { cursor: { field: "note" } } : {}),
     }),
   );
-  const resumable = await harness.source.tables({
-    configure: (table) =>
-      table.name === "keyed" && key.length > 0 ? { cursor: { field: "ts" } } : {},
-  });
-  const before = memory();
-  const incrementalTap = datatap({ destination: before, batchSize: 2 });
-
-  await incrementalTap.run(resumable);
-  await harness.replaceRows(
-    "keyed",
-    fresh.map((id) => row(id, 100 + id)),
-  );
-
-  const second = await incrementalTap.run(resumable);
-  const keyedRun = second.resources[0];
+  const loaded = key.length > 0 ? await incrementalLoad(harness, fresh) : undefined;
 
   return {
     actual: {
@@ -127,7 +130,7 @@ export const checkDiscovery = async (
         kind: nullable?.kind,
         mentions: nullable?.mentions(["keyed", "note", "NOT NULL"]),
       },
-      loaded: key.length > 0 && keyedRun?.status === "loaded" ? keyedRun.rowCount : undefined,
+      loaded,
     },
     expected: {
       seen: [
