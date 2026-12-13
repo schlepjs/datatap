@@ -65,7 +65,10 @@ const withDefaults = (
   }
 
   if (!keyed) {
-    return { ...chosen, write: chosen.write ?? "replace" };
+    return {
+      ...chosen,
+      write: chosen.write ?? (chosen.cursor === undefined ? "replace" : "append"),
+    };
   }
 
   const primaryKey = chosen.primaryKey ?? table.primaryKey;

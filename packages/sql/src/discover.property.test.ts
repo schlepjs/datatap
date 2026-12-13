@@ -86,6 +86,23 @@ describe("discover", () => {
     },
   );
 
+  it.prop(
+    "appends to a table without a key once configure gives it a cursor",
+    [Tables],
+    ([specs]) => {
+      const found = tablesOf(specs).map((table) => ({
+        ...table,
+        columns: table.columns.map(({ name }) => ({ name, nullable: false })),
+      }));
+
+      expect(
+        loaded(
+          discover(found, (table) => ({ cursor: { field: table.columns[0]?.name ?? "" } })),
+        ).map(({ options }) => options.write),
+      ).toStrictEqual(found.map((table) => (table.primaryKey.length > 0 ? "merge" : "append")));
+    },
+  );
+
   it.prop("keeps the options configure gives for a merge as they are", [Tables], ([specs]) => {
     const own = { write: "merge", primaryKey: ["x"], deleted: () => true } as const;
 
