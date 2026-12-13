@@ -1,10 +1,12 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 
+import { checkDiscovery } from "./discovery.ts";
 import { checkFull, checkIncremental, checkKeys, checkSaved, checkTypes } from "./checks.ts";
 import type { SourceContract, SourceHarness } from "./harness.ts";
 import { checkResume } from "./resume.ts";
 import {
+  DiscoveryScenario,
   FullScenario,
   IncrementalScenario,
   KeyScenario,
@@ -83,6 +85,18 @@ export const describeSourceContract = (contract: SourceContract) => {
           expect(actual).toStrictEqual(expected);
         }),
       { arbitrary: { runs: runs?.keys ?? 60, size: 30 } },
+    );
+
+    it.effect.prop(
+      "discovers every table with its key and nullability, applies configure, and rejects a bad cursor",
+      [DiscoveryScenario],
+      ([scenario]) =>
+        withHarness(contract.create, async (harness) => {
+          const { actual, expected } = await checkDiscovery(harness, scenario);
+
+          expect(actual).toStrictEqual(expected);
+        }),
+      { arbitrary: { runs: runs?.discovery ?? 20, size: 30 } },
     );
 
     it.effect.prop(

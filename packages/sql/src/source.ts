@@ -8,11 +8,12 @@ import type {
   ResourceItems,
   Writes,
 } from "@datatap/core";
-import { LOAD_ID_COLUMN } from "@datatap/core/internal";
+import { LOAD_ID_COLUMN, run } from "@datatap/core/internal";
 import type { DriverError } from "@datatap/core/internal";
-import type { Layer } from "effect";
-import { Effect, Predicate, Stream } from "effect";
+import { Context, Effect, Layer, Predicate, Stream } from "effect";
 
+import { discover } from "./discover.ts";
+import type { DiscoveredTable } from "./discover.ts";
 import { SqlReadError } from "./errors.ts";
 import { keyOf, pageStatement } from "./page.ts";
 import { readPlan } from "./plan.ts";
@@ -23,6 +24,11 @@ import type { SourceRow } from "./reader.ts";
 
 export interface SqlSource {
   readonly table: (name: string, options?: SqlTableOptions) => Resource;
+  readonly tables: (options?: SqlTablesOptions) => Promise<ReadonlyArray<Resource>>;
+}
+
+export interface SqlTablesOptions {
+  readonly configure?: ((table: DiscoveredTable) => SqlTableOptions | false) | undefined;
 }
 
 export type SqlTableOptions = Writes<SourceRow> & {
@@ -120,8 +126,29 @@ const pages = (source: string, plan: ReadPlan, context: ResourceContext) =>
     }),
   );
 
-export const sqlSource = (options: SqlSourceOptions): SqlSource => ({
-  table: (name, tableOptions = {}) => {
+export const sqlSource = (options: SqlSourceOptions): SqlSource => {
+  const readError = (table: string, subject: string, cause: unknown) => {
+    const classification = options.classify(cause);
+
+    return new SqlReadError({
+      source: options.name,
+      table,
+      message: `${subject} from ${options.name} failed: ${describe(cause)}`,
+      kind: classification?.kind ?? "unknown",
+      hint: classification?.hint,
+      cause,
+    });
+  };
+
+  const listTables = Effect.scoped(
+    Effect.gen(function* () {
+      const context = yield* Layer.build(options.reader);
+
+      return yield* Context.get(context, SqlReader).tables;
+    }),
+  );
+
+  const table: SqlSource["table"] = (name, tableOptions = {}) => {
     const pageSize = tableOptions.pageSize ?? DEFAULT_PAGE_SIZE;
 
     if (!(Number.isSafeInteger(pageSize) && pageSize > 0)) {
@@ -133,22 +160,10 @@ export const sqlSource = (options: SqlSourceOptions): SqlSource => ({
       cursorField: tableOptions.cursor?.field,
       pageSize,
     });
-    const toReadError = (fault: Fault) => {
-      if (fault._tag === "SqlReadError") {
-        return fault;
-      }
-
-      const classification = options.classify(fault.cause);
-
-      return new SqlReadError({
-        source: options.name,
-        table: name,
-        message: `Reading table "${name}" from ${options.name} failed: ${describe(fault.cause)}`,
-        kind: classification?.kind ?? "unknown",
-        hint: classification?.hint,
-        cause: fault.cause,
-      });
-    };
+    const toReadError = (fault: Fault) =>
+      fault._tag === "SqlReadError"
+        ? fault
+        : readError(name, `Reading table "${name}"`, fault.cause);
 
     return coreResource<ResourceItems, SourceRow>(name, {
       ...tableOptions,
@@ -160,5 +175,21 @@ export const sqlSource = (options: SqlSourceOptions): SqlSource => ({
           ),
         ),
     });
-  },
-});
+  };
+
+  return {
+    table,
+    tables: async (tablesOptions = {}) => {
+      const found = await run(listTables).catch((error: unknown) => {
+        throw readError("*", "Listing the tables", error);
+      });
+      const discovery = discover(found, tablesOptions.configure);
+
+      if (discovery.kind === "invalid") {
+        throw dataFault(options.name, discovery.table, discovery.message, discovery.hint);
+      }
+
+      return discovery.tables.map((entry) => table(entry.name, entry.options));
+    },
+  };
+};

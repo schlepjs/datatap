@@ -48,7 +48,7 @@ describeSourceContract({
         primaryKey: ReadonlyArray<string>,
       ) => {
         database.exec(
-          `CREATE TABLE ${quote(table)} (${columns.map(({ name, type }) => `${quote(name)} ${AFFINITY[type]}`).join(", ")}, PRIMARY KEY (${primaryKey.map(quote).join(", ")}))`,
+          `CREATE TABLE ${quote(table)} (${columns.map(({ name, type, notNull }) => `${quote(name)} ${AFFINITY[type]}${notNull === true ? " NOT NULL" : ""}`).join(", ")}${primaryKey.length === 0 ? "" : `, PRIMARY KEY (${primaryKey.map(quote).join(", ")})`})`,
         );
       },
       insertRows: async (table: string, rows: ReadonlyArray<SourceRecord>) => {
