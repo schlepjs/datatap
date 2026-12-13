@@ -24,8 +24,8 @@ catalog:
   publint: 0.3.25
   sherif: 1.13.0
   typescript: 7.0.2
-  effect: 4.2.0
-  "@effect/vitest": 4.2.0
+  effect: 4.2.1
+  "@effect/vitest": 4.2.1
   msw: 3.0.8
   pg: 8.23.1
   "@testcontainers/postgresql": 12.2.2
