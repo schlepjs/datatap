@@ -13,9 +13,20 @@ type SourceTableOptions = (
   readonly pageSize?: number | undefined;
 };
 
+export interface SourceDiscoveredTable {
+  readonly name: string;
+  readonly primaryKey: ReadonlyArray<string>;
+  readonly columns: ReadonlyArray<{ readonly name: string; readonly nullable: boolean }>;
+}
+
 export interface SourceHarness {
   readonly source: {
     readonly table: (name: string, options: SourceTableOptions) => Resource;
+    readonly tables: (options?: {
+      readonly configure?:
+        | ((table: SourceDiscoveredTable) => SourceTableOptions | false)
+        | undefined;
+    }) => Promise<ReadonlyArray<Resource>>;
   };
   readonly createTable: (
     table: string,
@@ -30,6 +41,8 @@ export interface SourceHarness {
 export interface SourceContract {
   readonly name: string;
   readonly types: ReadonlyArray<SourceColumnType>;
-  readonly runs?: Partial<Record<"full" | "incremental" | "resume" | "keys" | "types", number>>;
+  readonly runs?: Partial<
+    Record<"full" | "incremental" | "resume" | "keys" | "types" | "discovery", number>
+  >;
   readonly create: () => Promise<SourceHarness>;
 }

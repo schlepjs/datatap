@@ -52,7 +52,7 @@ describeSourceContract({
         primaryKey: ReadonlyArray<string>,
       ) => {
         await pool.query(
-          `CREATE TABLE ${quote(schema)}.${quote(table)} (${columns.map(({ name, type }) => `${quote(name)} ${TYPES[type]}`).join(", ")}, PRIMARY KEY (${primaryKey.map(quote).join(", ")}))`,
+          `CREATE TABLE ${quote(schema)}.${quote(table)} (${columns.map(({ name, type, notNull }) => `${quote(name)} ${TYPES[type]}${notNull === true ? " NOT NULL" : ""}`).join(", ")}${primaryKey.length === 0 ? "" : `, PRIMARY KEY (${primaryKey.map(quote).join(", ")})`})`,
         );
       },
       insertRows: async (table: string, rows: ReadonlyArray<SourceRecord>) => {
@@ -72,7 +72,9 @@ describeSourceContract({
         await insert(
           pool,
           schema,
-          `ON CONFLICT (${primary.map(quote).join(", ")}) ${updates.length === 0 ? "DO NOTHING" : `DO UPDATE SET ${updates.join(", ")}`}`,
+          primary.length === 0
+            ? ""
+            : `ON CONFLICT (${primary.map(quote).join(", ")}) ${updates.length === 0 ? "DO NOTHING" : `DO UPDATE SET ${updates.join(", ")}`}`,
           table,
           rows,
         );

@@ -3,6 +3,7 @@ import type { DriverError } from "@datatap/core/internal";
 import { Context } from "effect";
 import type { Effect } from "effect";
 
+import type { DiscoveredTable } from "./discover.ts";
 import type { SqlDialect } from "./dialect.ts";
 import type { SqlStatement } from "./statement.ts";
 
@@ -22,6 +23,7 @@ export class SqlReader extends Context.Service<
     readonly query: (
       statement: SqlStatement,
     ) => Effect.Effect<ReadonlyArray<SourceRow>, DriverError>;
+    readonly tables: Effect.Effect<ReadonlyArray<DiscoveredTable>, DriverError>;
     readonly reading?: (table: string) => Effect.Effect<TableReading, DriverError>;
   }
 >()("@datatap/sql/SqlReader") {}

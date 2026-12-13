@@ -1,5 +1,5 @@
 import { attemptPromise } from "@datatap/core/internal";
-import { decimalOf, integerOf, isoTimestamptz, SqlReader } from "@datatap/sql";
+import { catalogOf, decimalOf, integerOf, isoTimestamptz, SqlReader } from "@datatap/sql";
 import type { SourceRow, SourceValue } from "@datatap/sql";
 import { DuckDBTypeId } from "@duckdb/node-api";
 import type { Json } from "@duckdb/node-api";
@@ -32,6 +32,14 @@ const DECODERS: Partial<Record<DuckDBTypeId, (value: Json) => SourceValue>> = {
   [DuckDBTypeId.TIMESTAMP_TZ]: textual(isoTimestamptz),
 };
 
+const CATALOG = `SELECT t.table_name AS "table", c.column_name AS "column", c.is_nullable AS nullable,
+  CAST(list_position(k.constraint_column_names, c.column_name) AS INTEGER) AS "keyPosition"
+FROM duckdb_tables() t
+JOIN duckdb_columns() c ON c.database_oid = t.database_oid AND c.schema_oid = t.schema_oid AND c.table_oid = t.table_oid
+LEFT JOIN duckdb_constraints() k ON k.database_oid = t.database_oid AND k.table_oid = t.table_oid AND k.constraint_type = 'PRIMARY KEY'
+WHERE t.database_name = current_database() AND t.schema_name = current_schema() AND NOT t.internal AND left(t.table_name, 9) <> '_datatap_'
+ORDER BY t.table_name, c.column_index`;
+
 export const duckdbReader = (location: DuckdbLocation) =>
   Layer.effect(
     SqlReader,
@@ -40,6 +48,9 @@ export const duckdbReader = (location: DuckdbLocation) =>
 
       return SqlReader.of({
         dialect: duckdbDialect,
+        tables: attemptPromise(async () =>
+          (await connection.runAndReadAll(CATALOG)).getRowObjectsJson(),
+        ).pipe(Effect.flatMap(catalogOf)),
         query: (statement) =>
           attemptPromise(async () => {
             const result = await connection.runAndReadAll(statement.sql, [...statement.values]);

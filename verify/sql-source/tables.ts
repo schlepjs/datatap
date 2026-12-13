@@ -1,6 +1,24 @@
 import type { SourceTarget } from "./database.ts";
 import { START } from "../shop.fixture.ts";
 
+const openSource = async (target: Exclude<SourceTarget, { readonly kind: "files" }>) =>
+  target.kind === "sqlite"
+    ? (await import("datatap/sqlite")).sqliteSource({ path: target.path })
+    : target.kind === "duckdb"
+      ? (await import("datatap/duckdb")).duckdbSource({ path: target.path })
+      : target.kind === "mysql"
+        ? (await import("datatap/mysql")).mysqlSource({
+            uri: target.url,
+            database: target.database,
+          })
+        : (await import("datatap/postgres")).postgresSource({
+            connectionString: target.url,
+            schema: target.schema,
+          });
+
+export const discoveredTables = async (target: Exclude<SourceTarget, { readonly kind: "files" }>) =>
+  (await openSource(target)).tables();
+
 export const sqlSourceTables = async (target: SourceTarget, pageSize: number) => {
   if (target.kind === "files") {
     const { filesystemSource, localDirectory } = await import("datatap/filesystem");
@@ -22,20 +40,7 @@ export const sqlSourceTables = async (target: SourceTarget, pageSize: number) =>
     };
   }
 
-  const source =
-    target.kind === "sqlite"
-      ? (await import("datatap/sqlite")).sqliteSource({ path: target.path })
-      : target.kind === "duckdb"
-        ? (await import("datatap/duckdb")).duckdbSource({ path: target.path })
-        : target.kind === "mysql"
-          ? (await import("datatap/mysql")).mysqlSource({
-              uri: target.url,
-              database: target.database,
-            })
-          : (await import("datatap/postgres")).postgresSource({
-              connectionString: target.url,
-              schema: target.schema,
-            });
+  const source = await openSource(target);
 
   return {
     customers: source.table("customers", { write: "replace", primaryKey: "id", pageSize }),

@@ -13,8 +13,17 @@ export type PostgresTableOptions = Writes<SourceRow> & {
   readonly pageSize?: number | undefined;
 };
 
+export interface DiscoveredTable {
+  readonly name: string;
+  readonly primaryKey: ReadonlyArray<string>;
+  readonly columns: ReadonlyArray<{ readonly name: string; readonly nullable: boolean }>;
+}
+
 export interface PostgresSource {
   readonly table: (name: string, options?: PostgresTableOptions) => Resource;
+  readonly tables: (options?: {
+    readonly configure?: ((table: DiscoveredTable) => PostgresTableOptions | false) | undefined;
+  }) => Promise<ReadonlyArray<Resource>>;
 }
 
 export const postgresSource = (options: PostgresOptions): PostgresSource =>

@@ -51,7 +51,7 @@ const insert = async (
 describeSourceContract({
   name: "mysql",
   types: ["int64", "double", "text", "timestamp", "bool"],
-  runs: { full: 15, incremental: 15, resume: 15, keys: 20, types: 15 },
+  runs: { full: 15, incremental: 15, resume: 15, keys: 20, types: 15, discovery: 6 },
   create: async () => {
     const database = `source_${crypto.randomUUID().replaceAll("-", "")}`;
     const connection = await createConnection({ uri: mysqlUrl });
@@ -71,7 +71,7 @@ describeSourceContract({
         columnTypes.set(table, new Map(columns.map(({ name, type }) => [name, type])));
         primaryKeys.set(table, primaryKey);
         await connection.query(
-          `CREATE TABLE ${quoted(database)}.${quoted(table)} (${columns.map(({ name, type }) => `${quoted(name)} ${(primaryKey.includes(name) ? KEY_TYPES : TYPES)[type]}`).join(", ")}, PRIMARY KEY (${primaryKey.map(quoted).join(", ")}))`,
+          `CREATE TABLE ${quoted(database)}.${quoted(table)} (${columns.map(({ name, type, notNull }) => `${quoted(name)} ${(primaryKey.includes(name) ? KEY_TYPES : TYPES)[type]}${notNull === true ? " NOT NULL" : ""}`).join(", ")}${primaryKey.length === 0 ? "" : `, PRIMARY KEY (${primaryKey.map(quoted).join(", ")})`})`,
         );
       },
       insertRows: async (table: string, rows: ReadonlyArray<SourceRecord>) => {

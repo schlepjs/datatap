@@ -14,8 +14,17 @@ export type SqliteTableOptions = Writes<SourceRow> & {
   readonly pageSize?: number | undefined;
 };
 
+export interface DiscoveredTable {
+  readonly name: string;
+  readonly primaryKey: ReadonlyArray<string>;
+  readonly columns: ReadonlyArray<{ readonly name: string; readonly nullable: boolean }>;
+}
+
 export interface SqliteSource {
   readonly table: (name: string, options?: SqliteTableOptions) => Resource;
+  readonly tables: (options?: {
+    readonly configure?: ((table: DiscoveredTable) => SqliteTableOptions | false) | undefined;
+  }) => Promise<ReadonlyArray<Resource>>;
 }
 
 export const sqliteSource = (options: SqliteOptions): SqliteSource =>

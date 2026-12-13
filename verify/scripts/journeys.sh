@@ -11,12 +11,12 @@ usage() {
   exit 2
 }
 
-ALL_JOURNEYS="drift windows crash resume deadline incremental failure schema overlap-subset overlap-locked overlap-concurrent cancel cancel-lock cancel-commit destination-failure dependent dependent-drop dependent-concurrent search graphql graphql-resume graphql-throttled graphql-dependent graphql-nested deletes sql-source-sqlite sql-source-duckdb sql-source-postgres sql-source-mysql file-source pending-apply pending-final crash-open-stage"
-FILE_JOURNEYS="crash resume deadline incremental failure schema overlap-concurrent cancel destination-failure dependent dependent-drop dependent-concurrent search graphql graphql-resume graphql-throttled graphql-dependent graphql-nested deletes sql-source-sqlite sql-source-duckdb sql-source-postgres sql-source-mysql file-source"
-DUCKDB_JOURNEYS="drift windows crash resume deadline incremental failure schema overlap-locked cancel cancel-lock destination-failure dependent dependent-drop dependent-concurrent search graphql graphql-resume graphql-throttled graphql-dependent graphql-nested deletes sql-source-sqlite sql-source-duckdb sql-source-postgres sql-source-mysql file-source"
-CLICKHOUSE_JOURNEYS="drift windows crash resume deadline incremental failure schema overlap-subset overlap-locked overlap-concurrent cancel cancel-commit destination-failure dependent dependent-drop dependent-concurrent search graphql graphql-resume graphql-throttled graphql-dependent graphql-nested deletes sql-source-sqlite sql-source-duckdb sql-source-postgres sql-source-mysql file-source pending-apply pending-final crash-open-stage"
+ALL_JOURNEYS="drift windows crash resume deadline incremental failure schema overlap-subset overlap-locked overlap-concurrent cancel cancel-lock cancel-commit destination-failure dependent dependent-drop dependent-concurrent search graphql graphql-resume graphql-throttled graphql-dependent graphql-nested deletes sql-source-sqlite sql-source-duckdb sql-source-postgres sql-source-mysql sql-source-tables file-source pending-apply pending-final crash-open-stage"
+FILE_JOURNEYS="crash resume deadline incremental failure schema overlap-concurrent cancel destination-failure dependent dependent-drop dependent-concurrent search graphql graphql-resume graphql-throttled graphql-dependent graphql-nested deletes sql-source-sqlite sql-source-duckdb sql-source-postgres sql-source-mysql sql-source-tables file-source"
+DUCKDB_JOURNEYS="drift windows crash resume deadline incremental failure schema overlap-locked cancel cancel-lock destination-failure dependent dependent-drop dependent-concurrent search graphql graphql-resume graphql-throttled graphql-dependent graphql-nested deletes sql-source-sqlite sql-source-duckdb sql-source-postgres sql-source-mysql sql-source-tables file-source"
+CLICKHOUSE_JOURNEYS="drift windows crash resume deadline incremental failure schema overlap-subset overlap-locked overlap-concurrent cancel cancel-commit destination-failure dependent dependent-drop dependent-concurrent search graphql graphql-resume graphql-throttled graphql-dependent graphql-nested deletes sql-source-sqlite sql-source-duckdb sql-source-postgres sql-source-mysql sql-source-tables file-source pending-apply pending-final crash-open-stage"
 CLICKHOUSE_ONLY_JOURNEYS="pending-apply pending-final crash-open-stage"
-REDIS_JOURNEYS="crash-open-stage windows crash resume deadline incremental failure schema overlap-subset overlap-concurrent cancel destination-failure dependent dependent-drop dependent-concurrent search graphql graphql-resume graphql-throttled graphql-dependent graphql-nested deletes sql-source-sqlite sql-source-duckdb sql-source-postgres sql-source-mysql file-source"
+REDIS_JOURNEYS="crash-open-stage windows crash resume deadline incremental failure schema overlap-subset overlap-concurrent cancel destination-failure dependent dependent-drop dependent-concurrent search graphql graphql-resume graphql-throttled graphql-dependent graphql-nested deletes sql-source-sqlite sql-source-duckdb sql-source-postgres sql-source-mysql sql-source-tables file-source"
 SERIAL_JOURNEYS="deadline"
 PG_SERIAL_JOURNEYS="overlap-locked cancel-lock cancel-commit destination-failure"
 duckdb_skip_reason() {
@@ -814,6 +814,18 @@ journey_sql_source_postgres() {
 
 journey_sql_source_mysql() {
   sql_source_journey mysql
+}
+
+journey_sql_source_tables() {
+  journey=sql-source-tables
+  source_target="--source-sqlite $evidence/$journey.source.db"
+  seed_source
+  run_source "$journey-load.run" --discover
+  check "$journey/load"
+  seed_source --touch 3 --grow 2
+  run_source "$journey-touch.run" --discover
+  check "$journey/touch"
+  source_target=""
 }
 
 journey_file_source() {

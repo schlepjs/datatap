@@ -22,15 +22,13 @@ Array.from({ length: 2500 }, (_unused, index) => index + 1).forEach((id) => {
   save.run(id, `customer-${id % 40}`, id * 1.5, minuteOf2026(id));
 });
 
-const orders = sqliteSource({ path: sourcePath }).table("orders", {
-  primaryKey: "id",
-  cursor: { field: "updated_at" },
-  write: "merge",
-  pageSize: 500,
+const tables = await sqliteSource({ path: sourcePath }).tables({
+  configure: (table) =>
+    table.name === "orders" ? { cursor: { field: "updated_at" }, pageSize: 500 } : {},
 });
 const tap = datatap({ destination: duckdb({ path }) });
 
-const first = await tap.run(orders);
+const first = await tap.run(tables);
 
 console.log(`Loaded ${first.resources[0]?.rowCount ?? 0} orders from ${sourcePath} into ${path}`);
 
@@ -38,7 +36,7 @@ save.run(7, "customer-7", 99.5, minuteOf2026(2501));
 save.run(2501, "customer-21", 12, minuteOf2026(2502));
 shop.close();
 
-const second = await tap.run(orders);
+const second = await tap.run(tables);
 
 console.log(`After one changed and one new order, loaded ${second.resources[0]?.rowCount ?? 0}`);
 

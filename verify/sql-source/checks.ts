@@ -157,9 +157,49 @@ const resumed: Step = (check) => {
   check.loadIds("customers", [last?.loadId]);
 };
 
-export const sqlSourceSteps: ReadonlyArray<readonly [string, Step]> = KINDS.flatMap((kind) => [
+const discovered = (check: Checker, orders: number) => {
+  check.rows("customers", 5);
+  check.rows("orders", orders);
+  check.progress("orders", "none");
+  check.progress("customers", "none");
+  check.equal(
+    "orders-state-cursor",
+    check.state === "missing" ? "missing" : check.state["orders"]?.cursor,
+    undefined,
+  );
+  check.stateTables(["customers", "orders"]);
+  untouchedSource(check, orders);
+};
+
+const discoveredLoaded: Step = (check) => {
+  const run = check.run("run");
+
+  check.exit("run", run, 0);
+  check.equal("outcomes", run.outcomes, ["customers:loaded:5", `orders:loaded:${ORDERS}`]);
+  discovered(check, ORDERS);
+  check.loadIds("customers", [run.loadId]);
+  check.loadIds("orders", [run.loadId]);
+};
+
+const discoveredTouched: Step = (check) => {
+  const run = check.run("run");
+
+  check.exit("run", run, 0);
+  check.equal("outcomes", run.outcomes, ["customers:loaded:5", `orders:loaded:${ORDERS + GROWN}`]);
+  discovered(check, ORDERS + GROWN);
+  check.equal("refunded-ids", check.evidence.snapshot.refunded, [1, 2, 3]);
+  check.loadIds("orders", [run.loadId]);
+};
+
+const databaseSteps: ReadonlyArray<readonly [string, Step]> = KINDS.flatMap((kind) => [
   [`sql-source-${kind}/load`, loaded],
   [`sql-source-${kind}/touch`, touched],
   [`sql-source-${kind}/repeat`, repeated],
   [`sql-source-${kind}/resume`, resumed],
 ]);
+
+export const sqlSourceSteps: ReadonlyArray<readonly [string, Step]> = [
+  ...databaseSteps,
+  ["sql-source-tables/load", discoveredLoaded],
+  ["sql-source-tables/touch", discoveredTouched],
+];

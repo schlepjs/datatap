@@ -13,8 +13,17 @@ export type DuckdbTableOptions = Writes<SourceRow> & {
   readonly pageSize?: number | undefined;
 };
 
+export interface DiscoveredTable {
+  readonly name: string;
+  readonly primaryKey: ReadonlyArray<string>;
+  readonly columns: ReadonlyArray<{ readonly name: string; readonly nullable: boolean }>;
+}
+
 export interface DuckdbSource {
   readonly table: (name: string, options?: DuckdbTableOptions) => Resource;
+  readonly tables: (options?: {
+    readonly configure?: ((table: DiscoveredTable) => DuckdbTableOptions | false) | undefined;
+  }) => Promise<ReadonlyArray<Resource>>;
 }
 
 export const duckdbSource = (options: DuckdbOptions): DuckdbSource =>

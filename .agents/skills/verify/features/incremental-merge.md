@@ -22,7 +22,7 @@ Preconditions:
 - **Whole journey.** Run `verify/scripts/journeys.sh --journey incremental --sqlite <file>`, `--duckdb <file>`, `--postgres <url>`, `--mysql <url>`, `--clickhouse <url>`, `--redis <url>`, `--filesystem <dir> [--format jsonl|parquet]` or `--s3 <endpoint> [--format jsonl|parquet]`.
 - **`incremental/seed` checks.** Ten `/orders` requests, the first `page=1 since=2026-01-01T00:00:00.000Z rows=25`, and 250 orders stored once (plus `no-stray-files` on files destinations).
 - **`incremental/touch` checks.** The server runs with `--touch 3`: orders 1–3 get `status: "refunded"` and `updated_at` `2026-06-01T00:0N:00.000Z`. `orders-requests` is exactly `page=1 since=2026-01-01T02:04:00.000Z rows=5` (ids 249 and 250 at the boundary plus ids 1–3). `outcomes` has `orders:loaded:3`. On every destination `orders-rows` and `orders-distinct-ids` stay 250 (plus `no-stray-files` is `[]` on files destinations), `orders-load-ids` holds the seed's and this run's load ids, `refunded-ids` is `[1,2,3]`, and `orders-state-cursor` is `value` `2026-06-01T00:03:00.000Z` with boundary `["[3]"]`.
-- **`incremental/repeat` checks.** Against the same `--touch 3` server: one request `page=1 since=2026-06-01T00:03:00.000Z rows=1`, `orders:loaded:0`, still 250 rows, two load ids and the same cursor (plus `no-stray-files` on files destinations).
+- **`incremental/repeat` checks.** Against the same `--touch 3` server: one request `page=1 since=2026-06-01T00:03:00.000Z rows=1`, `orders:loaded:0`, still 250 rows, two loads (`orders-loads`) and the same cursor (plus `no-stray-files` on files destinations).
 
 ## Gotchas
 

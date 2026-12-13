@@ -13,8 +13,17 @@ export type MysqlTableOptions = Writes<SourceRow> & {
   readonly pageSize?: number | undefined;
 };
 
+export interface DiscoveredTable {
+  readonly name: string;
+  readonly primaryKey: ReadonlyArray<string>;
+  readonly columns: ReadonlyArray<{ readonly name: string; readonly nullable: boolean }>;
+}
+
 export interface MysqlSource {
   readonly table: (name: string, options?: MysqlTableOptions) => Resource;
+  readonly tables: (options?: {
+    readonly configure?: ((table: DiscoveredTable) => MysqlTableOptions | false) | undefined;
+  }) => Promise<ReadonlyArray<Resource>>;
 }
 
 export const mysqlSource = (options: MysqlOptions): MysqlSource =>

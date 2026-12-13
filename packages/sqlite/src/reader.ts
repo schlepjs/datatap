@@ -1,5 +1,5 @@
 import { attempt } from "@datatap/core/internal";
-import { integerOf, SqlReader } from "@datatap/sql";
+import { catalogOf, integerOf, SqlReader } from "@datatap/sql";
 import type { SourceRow, SourceValue } from "@datatap/sql";
 import { Effect, Layer, Predicate } from "effect";
 import type { SQLOutputValue } from "node:sqlite";
@@ -24,6 +24,18 @@ const decodeValue = (value: SQLOutputValue): SourceValue => {
 const decodeRow = (row: Record<string, SQLOutputValue>): SourceRow =>
   Object.fromEntries(Object.entries(row).map(([column, value]) => [column, decodeValue(value)]));
 
+const CATALOG = `SELECT m.name AS "table", p.name AS "column",
+  CASE
+    WHEN p."notnull" = 1 THEN 0
+    WHEN p.pk > 0 AND upper(p.type) = 'INTEGER' AND (SELECT count(*) FROM pragma_table_info(m.name) WHERE pk > 0) = 1 THEN 0
+    ELSE 1
+  END AS nullable,
+  p.pk AS keyPosition
+FROM sqlite_master m
+JOIN pragma_table_info(m.name) p
+WHERE m.type = 'table' AND substr(m.name, 1, 9) <> '_datatap_' AND substr(m.name, 1, 7) <> 'sqlite_'
+ORDER BY m.name, p.cid`;
+
 export const sqliteReader = (location: SqliteLocation, busyTimeoutMs: number) =>
   Layer.effect(
     SqlReader,
@@ -33,6 +45,9 @@ export const sqliteReader = (location: SqliteLocation, busyTimeoutMs: number) =>
 
       return SqlReader.of({
         dialect: sqliteDialect,
+        tables: retryBusy(attempt(() => database.prepare(CATALOG).all())).pipe(
+          Effect.flatMap(catalogOf),
+        ),
         query: (statement) =>
           retryBusy(
             attempt(() =>

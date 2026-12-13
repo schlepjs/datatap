@@ -38,6 +38,19 @@ export const KeyScenario = Schema.Struct({
   pageSize: intBetween(1, 3),
 });
 
+export const DiscoveryScenario = Schema.Struct({
+  shape: Schema.Literals(["none", "single", "composite"]),
+  ids: Schema.Array(intBetween(1, 30)).check(Schema.isMaxLength(6)),
+  fresh: Schema.Array(intBetween(31, 60)).check(Schema.isMaxLength(4)),
+  pageSize: intBetween(1, 3),
+  notNull: Schema.Struct({
+    k0: Schema.Boolean,
+    k1: Schema.Boolean,
+    note: Schema.Boolean,
+    label: Schema.Boolean,
+  }),
+});
+
 export const TypeScenario = Schema.Struct({
   rows: Schema.Array(
     Schema.Struct({

@@ -215,6 +215,28 @@ describe("the reader connection", () => {
 });
 
 describe("postgresSource", () => {
+  it("lists a partitioned table once and loads each row once, without its partitions", async () => {
+    const schema = await freshSchema();
+    const destination = memory();
+
+    await pool.query(
+      `CREATE TABLE ${quote(schema)}.events (id int NOT NULL, at date NOT NULL, PRIMARY KEY (id, at)) PARTITION BY RANGE (at)`,
+    );
+    await pool.query(
+      `CREATE TABLE ${quote(schema)}.events_2026 PARTITION OF ${quote(schema)}.events FOR VALUES FROM ('2026-01-01') TO ('2027-01-01')`,
+    );
+    await pool.query(
+      `INSERT INTO ${quote(schema)}.events VALUES (1, '2026-02-01'), (2, '2026-03-01')`,
+    );
+
+    const resources = await postgresSource({ connectionString: databaseUrl, schema }).tables();
+
+    await datatap({ destination }).run(resources);
+
+    expect(resources.map(({ name }) => name)).toStrictEqual(["events", "items"]);
+    expect(destination.rows("events")).toHaveLength(2);
+  });
+
   it("reads with a role that can only SELECT and creates nothing", async () => {
     const schema = await freshSchema();
     const role = `reader_${crypto.randomUUID().replaceAll("-", "")}`;

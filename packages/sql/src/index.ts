@@ -6,6 +6,8 @@ export { castStateAsText, onConflictDoUpdate, orderNullsFirst } from "./dialect.
 export type { SqlDialect } from "./dialect.ts";
 export { SqlDriver, writeWithStatements } from "./driver.ts";
 export type { OpenTransaction } from "./driver.ts";
+export type { DiscoveredTable } from "./discover.ts";
+export { catalogOf } from "./listing.ts";
 export { SqlReadError } from "./errors.ts";
 export { decimalOf, integerOf, isoTimestamptz } from "./decode.ts";
 export { SqlReader } from "./reader.ts";
@@ -16,7 +18,7 @@ export { readPlan } from "./plan.ts";
 export type { Bound, KeyValue, PlanOptions, ReadPlan } from "./plan.ts";
 export { decodePosition, encodePosition } from "./position.ts";
 export { sqlSource } from "./source.ts";
-export type { SqlSource, SqlSourceOptions, SqlTableOptions } from "./source.ts";
+export type { SqlSource, SqlSourceOptions, SqlTableOptions, SqlTablesOptions } from "./source.ts";
 export { plain } from "./statement.ts";
 export type { SqlStatement, SqlValue } from "./statement.ts";
 export { deleteRows } from "./delete.ts";
