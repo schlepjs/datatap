@@ -213,8 +213,8 @@ describe("redis() as the cache of a database", () => {
 
   it.each([0, -1, 1.5, Number.NaN])("refuses an entry whose ttlMs is %s", (ttlMs) => {
     expect(() => redis({ client, entries: { customers: entry({ ...customers, ttlMs }) } })).toThrow(
-      new RangeError(
-        `The ttlMs of the entry for customers is ${ttlMs}. It must be a whole number of milliseconds above 0.`,
+      new TypeError(
+        `the ttlMs of the entry for customers must be a whole number of milliseconds above 0, got ${ttlMs}.`,
       ),
     );
   });

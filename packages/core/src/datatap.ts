@@ -1,6 +1,7 @@
 import { Clock, Effect, Layer } from "effect";
 
 import type { Destination } from "./destination.ts";
+import { invalidNumber, positiveFinite, requireNumber, safeIntegerAtLeast } from "./options.ts";
 import { DestinationClient } from "./engine/client.ts";
 import { makeLoadId, runFailed, runResources } from "./engine/run.ts";
 import type { LoadResult } from "./engine/run.ts";
@@ -33,22 +34,21 @@ const DEFAULT_BATCH_SIZE = 1000;
 export const datatap = (options: DatatapOptions): Datatap => {
   const batchSize = options.batchSize ?? DEFAULT_BATCH_SIZE;
 
-  if (!Number.isSafeInteger(batchSize) || batchSize < 1) {
-    throw new TypeError(`batchSize must be a positive integer, got ${String(batchSize)}.`);
-  }
+  requireNumber("batchSize", batchSize, safeIntegerAtLeast(1, "a positive integer"));
 
   const destination = DestinationClient.layer(options.destination);
 
   return {
     run: (target, runOptions) => {
       const deadline = runOptions?.deadline;
+      const problem = invalidNumber(
+        "deadline",
+        deadline,
+        positiveFinite("a positive number of milliseconds"),
+      );
 
-      if (deadline !== undefined && !(Number.isFinite(deadline) && deadline > 0)) {
-        return Promise.reject(
-          new TypeError(
-            `deadline must be a positive number of milliseconds, got ${String(deadline)}.`,
-          ),
-        );
+      if (problem !== undefined) {
+        return Promise.reject(problem);
       }
 
       const resources = "load" in target ? [target] : target;

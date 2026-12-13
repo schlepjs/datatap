@@ -1,5 +1,6 @@
 import { resource as coreResource } from "@datatap/core";
 import type { CursorValue, FieldPath, Resource, Writes } from "@datatap/core";
+import { requireNumber, safeIntegerAtLeast } from "@datatap/core/internal";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { Predicate, Stream } from "effect";
 
@@ -7,7 +8,7 @@ import { jsonSnapshot, pagedClient, validatorFor } from "./facade/shared.ts";
 import type { JsonObject, RestRecord } from "./json.ts";
 import { loadPages } from "./load.ts";
 import type { Paginate, Paginator } from "./pagination.ts";
-import { requireInteger, requireNonEmpty, validateOptions } from "./facade/options.ts";
+import { requireNonEmpty, validateOptions } from "./facade/options.ts";
 import { fillPath, placeholdersOf } from "./parent.ts";
 import { planOf, registerPlan } from "./plan.ts";
 import type { PagedPlan, ParentLink } from "./plan.ts";
@@ -175,8 +176,8 @@ const windowOf = (name: string, options: AnyResourceOptions): WindowPlan | undef
 
   const { days = 0, hours = 0 } = window.size;
 
-  requireInteger(`Resource "${name}" window.size.days`, days, 0);
-  requireInteger(`Resource "${name}" window.size.hours`, hours, 0);
+  requireNumber(`Resource "${name}" window.size.days`, days, safeIntegerAtLeast(0));
+  requireNumber(`Resource "${name}" window.size.hours`, hours, safeIntegerAtLeast(0));
 
   const stepMs = days * DAY_MS + hours * HOUR_MS;
 

@@ -1,3 +1,4 @@
+import { integerAtLeast, requireNumber } from "@datatap/core/internal";
 import type { DriverError } from "@datatap/core/internal";
 import { Cause, Duration, Effect, Schedule } from "effect";
 
@@ -36,9 +37,7 @@ const DEFAULT_BUSY_TIMEOUT_MS = 5000;
 export const busyTimeoutOf = (busyTimeoutMs: number | undefined) => {
   const timeoutMs = busyTimeoutMs ?? DEFAULT_BUSY_TIMEOUT_MS;
 
-  if (!Number.isInteger(timeoutMs) || timeoutMs < 0) {
-    throw new TypeError(`busyTimeoutMs must be a non-negative integer, got ${timeoutMs}.`);
-  }
+  requireNumber("busyTimeoutMs", timeoutMs, integerAtLeast(0, "a non-negative integer"));
 
   return timeoutMs;
 };

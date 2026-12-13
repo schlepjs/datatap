@@ -8,7 +8,7 @@ import type {
   ResourceItems,
   Writes,
 } from "@datatap/core";
-import { LOAD_ID_COLUMN } from "@datatap/core/internal";
+import { LOAD_ID_COLUMN, requireNumber, safeIntegerAtLeast } from "@datatap/core/internal";
 import type { DriverError } from "@datatap/core/internal";
 import type { Layer } from "effect";
 import { Effect, Predicate, Stream } from "effect";
@@ -124,9 +124,7 @@ export const sqlSource = (options: SqlSourceOptions): SqlSource => ({
   table: (name, tableOptions = {}) => {
     const pageSize = tableOptions.pageSize ?? DEFAULT_PAGE_SIZE;
 
-    if (!(Number.isSafeInteger(pageSize) && pageSize > 0)) {
-      throw new TypeError(`pageSize must be a positive integer, got ${String(pageSize)}.`);
-    }
+    requireNumber("pageSize", pageSize, safeIntegerAtLeast(1, "a positive integer"));
 
     const plan = readPlan(name, {
       primaryKey: toKeyList(tableOptions.primaryKey),

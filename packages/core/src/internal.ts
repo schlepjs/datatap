@@ -12,6 +12,13 @@ export {
   VERSION_COLUMN,
 } from "./schema/reserved.ts";
 export { toUtcTimestamp } from "./schema/timestamp.ts";
+export {
+  integerAtLeast,
+  nonNegativeFinite,
+  positiveFinite,
+  requireNumber,
+  safeIntegerAtLeast,
+} from "./options.ts";
 
 export class DriverError extends Schema.TaggedError<
   DriverError,

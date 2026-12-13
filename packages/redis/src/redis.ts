@@ -1,5 +1,5 @@
 import type { Destination, Row } from "@datatap/core";
-import { fromEffect } from "@datatap/core/internal";
+import { fromEffect, requireNumber, safeIntegerAtLeast } from "@datatap/core/internal";
 import { Effect } from "effect";
 
 import type { RedisClient } from "./client.ts";
@@ -26,11 +26,11 @@ export const redis = (options: RedisOptions): RedisCache => {
   const keys = keyspace(options.keyPrefix);
 
   for (const [table, { ttlMs }] of Object.entries(entries)) {
-    if (ttlMs !== undefined && !(Number.isSafeInteger(ttlMs) && ttlMs > 0)) {
-      throw new RangeError(
-        `The ttlMs of the entry for ${table} is ${ttlMs}. It must be a whole number of milliseconds above 0.`,
-      );
-    }
+    requireNumber(
+      `the ttlMs of the entry for ${table}`,
+      ttlMs,
+      safeIntegerAtLeast(1, "a whole number of milliseconds above 0"),
+    );
   }
 
   return {
