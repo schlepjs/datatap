@@ -181,7 +181,12 @@ const jsonText = (target: DatabaseTarget, index: number) =>
     ? `${placeholder(target, index)}::json`
     : placeholder(target, index);
 
-const create = async (database: Database, target: DatabaseTarget, total: number) => {
+const create = async (
+  database: Database,
+  target: DatabaseTarget,
+  total: number,
+  publish: boolean,
+) => {
   const sqlite = target.kind === "sqlite";
   const insertCustomer = `INSERT INTO ${qualify(target, "customers")} VALUES (${[1, 2, 3, 4].map((index) => placeholder(target, index)).join(", ")})`;
 
@@ -212,6 +217,12 @@ const create = async (database: Database, target: DatabaseTarget, total: number)
   for (let id = 1; id <= total; id += 1) {
     await insertOrder(database, target, order(id, 0, 0));
   }
+
+  if (publish && target.kind === "postgres") {
+    await database.run(
+      `CREATE PUBLICATION ${quoted(target, target.schema)} FOR TABLE ${qualify(target, "orders")}`,
+    );
+  }
 };
 
 const insertOrder = (database: Database, target: DatabaseTarget, row: ReturnType<typeof order>) =>
@@ -238,6 +249,18 @@ const touch = async (database: Database, target: DatabaseTarget, count: number) 
   }
 };
 
+const churn = async (database: Database, target: DatabaseTarget) => {
+  await database.run(
+    `UPDATE ${qualify(target, "orders")} SET status = 'refunded' WHERE id = ${placeholder(target, 1)}`,
+    [1],
+  );
+  await database.run(
+    `DELETE FROM ${qualify(target, "orders")} WHERE id = ${placeholder(target, 1)}`,
+    [2],
+  );
+  await grow(database, target, 1);
+};
+
 const grow = async (database: Database, target: DatabaseTarget, count: number) => {
   const [newest] = await database.firstColumn(`SELECT max(id) FROM ${qualify(target, "orders")}`);
   const first = Number(newest) + 1;
@@ -255,6 +278,7 @@ export const seedSource = async (
   total: number,
   touched: number,
   grown: number,
+  changes: { readonly publish: boolean; readonly churn: boolean },
 ) => {
   if (target.kind === "files") {
     return seedFiles(target.directory, total, touched, grown);
@@ -265,8 +289,10 @@ export const seedSource = async (
   try {
     await database.run("BEGIN");
 
-    if (touched === 0 && grown === 0) {
-      await create(database, target, total);
+    if (changes.churn) {
+      await churn(database, target);
+    } else if (touched === 0 && grown === 0) {
+      await create(database, target, total, changes.publish);
     } else {
       await touch(database, target, touched);
       await grow(database, target, grown);

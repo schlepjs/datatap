@@ -37,6 +37,8 @@ export const { positionals, values: options } = parseArgs({
     deadline: { type: "string" },
     "no-checkpoints": { type: "boolean", default: false },
     discover: { type: "boolean", default: false },
+    changes: { type: "boolean", default: false },
+    churn: { type: "boolean", default: false },
     "client-secret": { type: "string", default: CLIENT_SECRET },
     concurrency: { type: "string", default: "1" },
     "drop-customer": { type: "string" },

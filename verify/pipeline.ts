@@ -418,6 +418,7 @@ if (command === "serve") {
     integer("orders", options.orders),
     integer("touch", options.touch),
     integer("grow", options.grow),
+    { publish: options.changes, churn: options.churn },
   );
 } else if (command === "dump") {
   await dump();
