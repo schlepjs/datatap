@@ -1116,6 +1116,9 @@ fi
 
 passed="$(grep -c '^PASS ' "$checks_log" || true)"
 failed="$(grep -c '^FAIL ' "$checks_log" || true)"
+if [ "$failed" -gt 0 ]; then
+  grep '^FAIL ' "$checks_log" || true
+fi
 echo "journeys: $passed passed, $failed failed"
 echo "evidence: $evidence"
 [ "$failed" -eq 0 ] && [ "$broken" -eq 0 ]
