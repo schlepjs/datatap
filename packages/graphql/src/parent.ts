@@ -3,12 +3,6 @@ import type { JsonObject, JsonValue } from "@datatap/rest";
 import { describeValue, planOf, readField } from "@datatap/rest/internal";
 import type { InvalidEndpoint, ParentLink, RestRecord } from "@datatap/rest/internal";
 
-const created = new WeakSet<Resource>();
-
-export const markCreated = (resource: Resource) => {
-  created.add(resource);
-};
-
 export interface ParentOptions {
   readonly parent?: Resource | undefined;
   readonly parentVariables?: Readonly<Record<string, string>> | undefined;
@@ -41,7 +35,7 @@ export const parentOf = (
     return { link: undefined, mapping };
   }
 
-  const plan = created.has(parent) ? planOf(parent) : undefined;
+  const plan = planOf(parent, "graphql");
 
   if (plan === undefined) {
     throw new TypeError(

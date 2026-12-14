@@ -112,7 +112,9 @@ export const streamPages = (
         failureOf: endpoint.failureOf,
       });
 
-      visited.add(describeRequest(response.request));
+      if (response.request !== request) {
+        visited.add(describeRequest(response.request));
+      }
 
       const selection = endpoint.reader.select(response.body);
 

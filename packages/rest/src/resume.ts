@@ -90,7 +90,7 @@ export const positionOfNext = (
   credentialParam: string | undefined,
 ) =>
   position(
-    Schema.encodeSync(StoredPosition)({
+    JSON.stringify({
       version: POSITION_VERSION,
       resource,
       resourceMethod,
@@ -106,9 +106,15 @@ export const positionOfWindows = (
   window: WindowSpec,
   { end, doneBefore, states }: ResumedWindows,
   credentialParam: string | undefined,
-) =>
-  position(
-    Schema.encodeSync(StoredWindows)({
+) => {
+  const windows: Record<string, typeof DONE | ReturnType<typeof storedRequest>> = {};
+
+  for (const [key, state] of states) {
+    windows[key] = state === DONE ? DONE : storedRequest(state, credentialParam);
+  }
+
+  return position(
+    JSON.stringify({
       version: POSITION_VERSION,
       resource,
       resourceMethod,
@@ -116,14 +122,10 @@ export const positionOfWindows = (
       stepMs: window.stepMs,
       end: isoOf(end),
       doneBefore: isoOf(doneBefore),
-      windows: Object.fromEntries(
-        Array.from(states, ([key, state]) => [
-          key,
-          state === DONE ? DONE : storedRequest(state, credentialParam),
-        ]),
-      ),
+      windows,
     }),
   );
+};
 
 interface Resource {
   readonly name: string;
