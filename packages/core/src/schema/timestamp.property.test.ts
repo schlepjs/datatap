@@ -18,7 +18,7 @@ const TimeOfDay = {
     Schema.Struct({
       sign: Schema.Literals([1, -1]),
       hours: intBetween(0, 25),
-      minutes: Schema.UndefinedOr(Schema.Literals([0, 30, 45, 60])),
+      minutes: Schema.UndefinedOr(Schema.Literals([0, 30, 45, 59, 60])),
       colon: Schema.Boolean,
     }),
   ]),
@@ -167,6 +167,20 @@ describe("ISO timestamps written as UTC around the first instant of the year 1",
   ])("write $text as $utc", ({ text, utc }) => {
     expect(toUtcTimestamp(text)).toBe(utc);
   });
+
+  it.each([
+    ["2024-02-29T00:00:00Z", true],
+    ["2000-02-29T00:00:00Z", true],
+    ["1900-02-29T00:00:00Z", false],
+    ["2100-02-29T00:00:00Z", false],
+    ["2026-01-01T00:00:00", false],
+    ["2026-01-01", false],
+    ["2026-01-01T00:00:00.Z", false],
+    ["2026-01-01T00:00:00.1234567890Z", false],
+    ["", false],
+  ])("validates calendar & syntax edge case %j as %s", (value, expected) => {
+    expect(isIsoTimestamp(value)).toBe(expected);
+  });
 });
 
 const AroundYear10000 = Schema.Struct({ minute: intBetween(0, 59), shift: intBetween(-1, 1) });
@@ -191,6 +205,7 @@ const FIRST_MILLISECOND_OF_YEAR_1 = new Date(0).setUTCFullYear(1, 0, 1);
 const LATEST_DATE_MILLIS = 8_640_000_000_000_000;
 
 const DateMillis = Schema.Union([
+  Schema.Literals([FIRST_MILLISECOND_OF_YEAR_1, FIRST_MILLISECOND_OF_YEAR_10000]),
   intBetween(-LATEST_DATE_MILLIS, LATEST_DATE_MILLIS),
   intBetween(FIRST_MILLISECOND_OF_YEAR_1 - DAY_MILLIS, FIRST_MILLISECOND_OF_YEAR_1 + DAY_MILLIS),
   intBetween(

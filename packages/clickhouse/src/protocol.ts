@@ -1,10 +1,16 @@
 import { DescribedError } from "@datatap/core";
 import type { Row, SchemaChange, TableSchema } from "@datatap/core";
-import { DELETED_COLUMN, DriverError, VERSION_COLUMN } from "@datatap/core/internal";
+import {
+  decodeOrFail,
+  DELETED_COLUMN,
+  DriverError,
+  newTransactionId,
+  VERSION_COLUMN,
+} from "@datatap/core/internal";
 import type { EffectConnection, EffectTransaction } from "@datatap/core/internal";
-import { Effect, Predicate, Random, Schedule, Schema } from "effect";
+import { Effect, Predicate, Schedule, Schema } from "effect";
 
-import { ClickhouseClient, decodeOrFail } from "./client.ts";
+import { ClickhouseClient } from "./client.ts";
 import type { Client } from "./client.ts";
 import { CommitNotApplied, DeleteNeedsVersionedTable, StateConflict } from "./failures.ts";
 import { createMarker, MarkerJson } from "./marker.ts";
@@ -60,12 +66,6 @@ const decodeMarker = decodeOrFail(MarkerJson);
 
 const isCode = (error: DriverError, code: string) =>
   Predicate.hasProperty(error.cause, "code") && error.cause.code === code;
-
-const hexDigits = Effect.map(Random.nextIntBetween(0, 16 ** 6), (value) =>
-  value.toString(16).padStart(6, "0"),
-);
-
-const newTransactionId = Effect.map(Effect.all([hexDigits, hexDigits]), (parts) => parts.join(""));
 
 const APPLY_RETRY = Schedule.spaced("25 millis");
 

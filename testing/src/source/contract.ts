@@ -1,9 +1,9 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect } from "effect";
 
+import { withHarness } from "../harness.ts";
 import { checkDiscovery } from "./discovery.ts";
 import { checkFull, checkIncremental, checkKeys, checkSaved, checkTypes } from "./checks.ts";
-import type { SourceContract, SourceHarness } from "./harness.ts";
+import type { SourceContract } from "./harness.ts";
 import { checkResume } from "./resume.ts";
 import {
   DiscoveryScenario,
@@ -13,19 +13,6 @@ import {
   ResumeScenario,
   TypeScenario,
 } from "./scenarios.ts";
-
-const withHarness = Effect.fnUntraced(function* <A>(
-  create: () => Promise<SourceHarness>,
-  work: (harness: SourceHarness) => Promise<A>,
-) {
-  const harness = yield* Effect.acquireRelease(Effect.promise(create), (opened) =>
-    Effect.promise(async () => {
-      await opened.close?.();
-    }),
-  );
-
-  return yield* Effect.promise(() => work(harness));
-}, Effect.scoped);
 
 export const describeSourceContract = (contract: SourceContract) => {
   const runs = contract.runs;

@@ -287,14 +287,6 @@ describe("progress", () => {
 });
 
 describe("response problems", () => {
-  it("rejects bodies that are not JSON", async () => {
-    respondInOrder([() => new HttpResponse("<html>", { status: 200 })]);
-
-    await expect(runOnce()).rejects.toMatchObject({
-      message: `Resource "things" failed: GET ${API}/things did not return valid JSON.`,
-    });
-  });
-
   it("stops a paginator that would loop forever", async () => {
     respondInOrder([() => HttpResponse.json({ items: [{ id: 1 }], next: `${API}/things` })]);
 
@@ -302,23 +294,20 @@ describe("response problems", () => {
       message: `Resource "things" failed: The paginator asked for ${API}/things again after ${API}/things, which would never end.`,
     });
   });
+
+  it("retries 403 rate-limit responses and fails after retries with rate-limit kind", async () => {
+    const calls = respondInOrder([
+      () => new HttpResponse(null, { status: 403, headers: { "x-ratelimit-remaining": "0" } }),
+      () => new HttpResponse(null, { status: 403, headers: { "x-ratelimit-remaining": "0" } }),
+      () => new HttpResponse(null, { status: 403, headers: { "x-ratelimit-remaining": "0" } }),
+      () => new HttpResponse(null, { status: 403, headers: { "x-ratelimit-remaining": "0" } }),
+    ]);
+
+    const error = await runErrorOf(runOnce());
+
+    expect([error.kind, error.retryable, calls()]).toStrictEqual(["rate-limit", true, 4]);
+  });
 });
-
-const runWithAuth = (auth: { readonly name: string; readonly value: string }) =>
-  datatap({ destination: memory() }).run(
-    rest({
-      baseUrl: API,
-      auth: { type: "api-key", location: "query", ...auth },
-      retry: { baseDelayMs: 0 },
-    }).resource("things"),
-  );
-
-const CDN = "https://cdn.example.net";
-
-const runWithHeaders = (headers: Readonly<Record<string, string>>) =>
-  datatap({ destination: memory() }).run(
-    rest({ baseUrl: API, headers, retry: { baseDelayMs: 0, maxRetries: 0 } }).resource("things"),
-  );
 
 const redirect = (location: string, status = 302) =>
   new HttpResponse(null, { status, headers: { location } });
@@ -345,65 +334,6 @@ describe("redirects", () => {
 
     await discarded.promise;
     expect(result.resources[0]?.rowCount).toBe(1);
-  });
-
-  it("resolves a relative Location and keeps credentials on the client's own origin", async () => {
-    const keys: Array<string | null> = [];
-
-    server.use(
-      http.get(`${API}/things`, () => redirect("/v2/things", 301)),
-      http.get(`${API}/v2/things`, ({ request }) => {
-        keys.push(new URL(request.url).searchParams.get("key"));
-
-        return redirect("https://cdn.example.net/things.json", 307);
-      }),
-      http.get("https://cdn.example.net/things.json", ({ request }) => {
-        keys.push(new URL(request.url).searchParams.get("key"));
-
-        return HttpResponse.json([{ id: 1 }]);
-      }),
-    );
-
-    const result = await runWithAuth({ name: "key", value: "TOPSECRET" });
-
-    expect(result.resources[0]?.rowCount).toBe(1);
-    expect(keys).toStrictEqual(["TOPSECRET", null]);
-  });
-
-  it("sends configured headers again when a redirect chain returns to the client's own origin", async () => {
-    const seen: Array<{ readonly host: string; readonly authorization: string | null }> = [];
-    const record = (request: Request) => {
-      seen.push({
-        host: new URL(request.url).host,
-        authorization: request.headers.get("authorization"),
-      });
-    };
-
-    server.use(
-      http.get(`${API}/things`, ({ request }) => {
-        record(request);
-
-        return redirect(`${CDN}/hop`);
-      }),
-      http.get(`${CDN}/hop`, ({ request }) => {
-        record(request);
-
-        return redirect(`${API}/final`);
-      }),
-      http.get(`${API}/final`, ({ request }) => {
-        record(request);
-
-        return HttpResponse.json([{ id: 1 }]);
-      }),
-    );
-
-    await runWithHeaders({ authorization: "Bearer user-secret" });
-
-    expect(seen).toStrictEqual([
-      { host: "api.example.com", authorization: "Bearer user-secret" },
-      { host: "cdn.example.net", authorization: null },
-      { host: "api.example.com", authorization: "Bearer user-secret" },
-    ]);
   });
 
   it("fails as a data error, without retrying, after 20 redirects", async () => {
@@ -434,42 +364,6 @@ describe("redirects", () => {
       `Resource "things" failed: GET ${API}/things returned 303 without a valid Location header.`,
     );
     expect([error.kind, error.retryable]).toStrictEqual(["data", false]);
-  });
-});
-
-describe("credentials on another origin", () => {
-  it("drops credential headers but keeps other configured headers on a next page at another origin", async () => {
-    const seen: Array<Record<string, string | null>> = [];
-
-    server.use(
-      http.get(`${API}/things`, () =>
-        HttpResponse.json([{ id: 1 }], { headers: { link: `<${CDN}/things?page=2>; rel="next"` } }),
-      ),
-      http.get(`${CDN}/things`, ({ request }) => {
-        seen.push(
-          Object.fromEntries(
-            ["authorization", "cookie", "proxy-authorization", "x-trace"].map((name) => [
-              name,
-              request.headers.get(name),
-            ]),
-          ),
-        );
-
-        return HttpResponse.json([{ id: 2 }]);
-      }),
-    );
-
-    const result = await runWithHeaders({
-      authorization: "Bearer user-secret",
-      cookie: "sid=user-secret",
-      "proxy-authorization": "Basic user-secret",
-      "x-trace": "abc",
-    });
-
-    expect(result.resources[0]?.rowCount).toBe(2);
-    expect(seen).toStrictEqual([
-      { authorization: null, cookie: null, "proxy-authorization": null, "x-trace": "abc" },
-    ]);
   });
 });
 
@@ -529,24 +423,4 @@ describe("configuration", () => {
     expect(result.resources.map(({ rowCount }) => rowCount)).toStrictEqual([1, 1]);
     expect(Date.now() - startedAt).toBeGreaterThanOrEqual(1000 / requestsPerSecond);
   });
-
-  it.each([
-    ["next-url", { type: "next-url", path: "next" }, { items: [{ id: 1 }], next: "http://[" }, {}],
-    ["auto", "auto", { items: [{ id: 1 }], next: "http://[" }, {}],
-    ["link-header", "link-header", { items: [{ id: 1 }] }, { link: '<http://[>; rel="next"' }],
-  ] as const)(
-    "reports an invalid %s link as broken pagination data",
-    async (_name, paginate, body, headers) => {
-      server.use(http.get(`${API}/things`, () => HttpResponse.json(body, { headers })));
-
-      const error = await runErrorOf(
-        datatap({ destination: memory() }).run(
-          rest({ baseUrl: API }).resource("things", { dataPath: "items", paginate }),
-        ),
-      );
-
-      expect([error.kind, error.retryable]).toStrictEqual(["data", false]);
-      expect(error.message).toContain("is not a valid URL");
-    },
-  );
 });

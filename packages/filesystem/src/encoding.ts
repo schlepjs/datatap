@@ -1,10 +1,10 @@
 import type { ColumnSchema, ColumnType, Row, TableSchema } from "@datatap/core";
+import { formatUtcTimestampMicros, parseIsoTimestampMicros } from "@datatap/core/internal";
 import { Predicate, Schema } from "effect";
 import { ByteWriter, ParquetWriter, schemaFromColumnData } from "hyparquet-writer";
 import type { BasicType, SchemaElement } from "hyparquet-writer";
 
 import { UnwritableValue } from "./errors.ts";
-import { fromEpochMicros, toEpochMicros } from "./timestamp.ts";
 
 export type FileFormat = "jsonl" | "parquet";
 
@@ -30,19 +30,25 @@ const jsonValue = (table: TableSchema, column: ColumnSchema, value: Value) => {
   if (column.type === "timestamp") {
     const micros = parquetValue(table, column, value);
 
-    return typeof micros === "bigint" ? JSON.stringify(fromEpochMicros(micros)) : "null";
+    return typeof micros === "bigint" ? `"${formatUtcTimestampMicros(micros)}"` : "null";
   }
 
   return column.type === "json" && typeof value === "string" ? value : JSON.stringify(value);
 };
 
-const jsonLine = (table: TableSchema, row: Row) =>
-  `{${table.columns.map((column) => `${JSON.stringify(column.name)}:${jsonValue(table, column, row[column.name])}`).join(",")}}\n`;
-
 const jsonLines = (table: TableSchema): FileEncoder => ({
   columns: table.columns.length,
-  encode: async (current, rows) => text.encode(rows.map((row) => jsonLine(current, row)).join("")),
-  finish: async () => new Uint8Array(),
+  encode: (current, rows) => {
+    const columns = current.columns;
+    const keys = columns.map((column) => JSON.stringify(column.name));
+    const lines = rows.map(
+      (row) =>
+        `{${columns.map((column, colIndex) => `${keys[colIndex]}:${jsonValue(current, column, row[column.name])}`).join(",")}}\n`,
+    );
+
+    return Promise.resolve(text.encode(lines.join("")));
+  },
+  finish: () => Promise.resolve(new Uint8Array()),
 });
 
 const BASIC_TYPES: Readonly<Record<Exclude<ColumnType, "timestamp">, BasicType>> = {
@@ -81,7 +87,7 @@ const unwritable = (table: TableSchema, column: ColumnSchema, value: Value) =>
     message: `Column ${column.name} of ${table.name} is ${column.type}, but a row holds ${String(value)}.`,
   });
 
-const JsonText = Schema.fromJsonString(Schema.Json);
+const decodeJsonText = Schema.decodeSync(Schema.fromJsonString(Schema.Json));
 
 const dropPrototypes = (value: unknown) => {
   if (Predicate.isObject(value)) {
@@ -95,7 +101,7 @@ const dropPrototypes = (value: unknown) => {
 
 const decodeJson = (table: TableSchema, column: ColumnSchema, value: string) => {
   try {
-    const json = Schema.decodeSync(JsonText)(value);
+    const json = decodeJsonText(value);
     dropPrototypes(json);
 
     return json;
@@ -136,7 +142,7 @@ export const parquetValue = (table: TableSchema, column: ColumnSchema, value: Va
       }
       throw unwritable(table, column, value);
     case "timestamp": {
-      const micros = typeof value === "string" ? toEpochMicros(value) : undefined;
+      const micros = typeof value === "string" ? parseIsoTimestampMicros(value) : undefined;
       if (micros === undefined) {
         throw unwritable(table, column, value);
       }

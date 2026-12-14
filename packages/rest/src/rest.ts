@@ -71,7 +71,7 @@ const parentLinkOf = (
     return undefined;
   }
 
-  const plan = planOf(options.parent);
+  const plan = planOf(options.parent, "rest");
 
   if (plan === undefined) {
     throw new TypeError(
@@ -231,6 +231,7 @@ export const rest = (options: RestOptions): RestSource => {
       cursor: cursor === undefined ? undefined : { param: cursor.param, toParam: cursor.toParam },
     };
     const plan: PagedPlan = {
+      source: "rest",
       name,
       baseUrl: options.baseUrl,
       endpointAt: endpointAtOf(spec, path),

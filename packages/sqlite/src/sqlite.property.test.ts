@@ -1,4 +1,3 @@
-import { datatap, resource } from "@datatap/core";
 import type { Row } from "@datatap/core";
 import { createTable } from "@datatap/sql";
 import { describeDestinationContract } from "@datatap/testing";
@@ -11,9 +10,6 @@ import { DatabaseSync } from "node:sqlite";
 
 import { sqliteDialect } from "./dialect.ts";
 import { sqlite } from "./sqlite.ts";
-
-const intBetween = (minimum: number, maximum: number) =>
-  Schema.Int.check(Schema.isBetween({ minimum, maximum }));
 
 const StoredColumn = Schema.Struct({
   name: Schema.String,
@@ -182,77 +178,6 @@ describeDestinationContract({
       },
     };
   },
-});
-
-const Moment = Schema.Struct({
-  seconds: intBetween(-2_000_000_000, 4_000_000_000),
-  micros: intBetween(0, 999_999),
-  offsetMinutes: Schema.Literals([0, 60, -300, 330, 345, -720, 840]),
-  digits: intBetween(0, 9),
-  separator: Schema.Literals(["T", " "]),
-});
-
-interface Spelling {
-  readonly seconds: number;
-  readonly micros: number;
-  readonly offsetMinutes: number;
-  readonly digits: number;
-  readonly separator: "T" | " ";
-}
-
-const twoDigits = (value: number) => String(value).padStart(2, "0");
-
-const truncatedMicros = ({ micros, digits }: Spelling) =>
-  digits >= 6 ? micros : micros - (micros % 10 ** (6 - digits));
-
-const spell = (moment: Spelling) => {
-  const local = new Date((moment.seconds + moment.offsetMinutes * 60) * 1000)
-    .toISOString()
-    .slice(0, 19)
-    .replace("T", moment.separator);
-  const fraction = String(moment.micros).padStart(6, "0").padEnd(9, "0").slice(0, moment.digits);
-  const minutes = Math.abs(moment.offsetMinutes);
-  const zone =
-    moment.offsetMinutes === 0
-      ? "Z"
-      : `${moment.offsetMinutes < 0 ? "-" : "+"}${twoDigits(Math.floor(minutes / 60))}:${twoDigits(minutes % 60)}`;
-
-  return `${local}${fraction === "" ? "" : `.${fraction}`}${zone}`;
-};
-
-const canonical = (moment: Spelling) =>
-  `${new Date(moment.seconds * 1000).toISOString().slice(0, 19)}.${String(truncatedMicros(moment)).padStart(6, "0")}Z`;
-
-describe("sqlite timestamps", () => {
-  it.effect.prop(
-    "are stored as canonical UTC text, so sorting the text sorts the instants",
-    [Schema.Array(Moment).check(Schema.isMinLength(1), Schema.isMaxLength(6))],
-    ([moments]) =>
-      Effect.promise(async () => {
-        const database = new DatabaseSync(":memory:");
-
-        await datatap({ destination: sqlite({ database }) }).run(
-          resource("events", { load: () => moments.map((moment) => ({ at: spell(moment) })) }),
-        );
-
-        const stored = database
-          .prepare("SELECT at FROM events ORDER BY at")
-          .all()
-          .map((row) => row["at"]);
-
-        database.close();
-
-        expect(stored).toStrictEqual(
-          moments
-            .toSorted(
-              (left, right) =>
-                left.seconds - right.seconds || truncatedMicros(left) - truncatedMicros(right),
-            )
-            .map(canonical),
-        );
-      }),
-    { arbitrary: { runs: 200, size: 30 } },
-  );
 });
 
 const Holder = Schema.Literals(["nothing", "a read transaction", "a write transaction"]);

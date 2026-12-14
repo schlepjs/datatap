@@ -33,6 +33,7 @@ export interface ParentLink {
 }
 
 export interface PagedPlan extends PagedSource {
+  readonly source?: "rest" | "graphql" | undefined;
   readonly parent: ParentLink | undefined;
   readonly concurrency: number;
   readonly window: WindowPlan | undefined;
@@ -48,4 +49,8 @@ export const registerPlan = (resource: Resource, plan: PagedPlan) => {
   plans.set(resource, plan);
 };
 
-export const planOf = (resource: Resource) => plans.get(resource);
+export const planOf = (resource: Resource, source: "rest" | "graphql") => {
+  const plan = plans.get(resource);
+
+  return plan?.source === source ? plan : undefined;
+};

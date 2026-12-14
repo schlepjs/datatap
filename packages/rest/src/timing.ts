@@ -31,7 +31,7 @@ const RATE_LIMITED: HttpFailure = {
 };
 
 export const signalsRateLimit = (headers: Headers) =>
-  headers.has("retry-after") || headers.get("x-ratelimit-remaining")?.trim() === "0";
+  headers.has("retry-after") || headers.get("x-ratelimit-remaining") === "0";
 
 const HTTP_FAILURES: ReadonlyArray<
   readonly [matches: (status: number, headers: Headers) => boolean, failure: HttpFailure]

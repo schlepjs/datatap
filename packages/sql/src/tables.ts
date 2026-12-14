@@ -66,26 +66,58 @@ export const writeRows = (
   rows: ReadonlyArray<Row>,
   mode: "insert" | "upsert",
 ): ReadonlyArray<SqlStatement> => {
-  const width = table.columns.length;
+  const columns = table.columns;
+  const width = columns.length;
   const size = Math.max(1, Math.floor(dialect.maxParameters / width));
-  const names = table.columns.map(({ name }) => dialect.identifier(name));
+  const tableName = dialect.table(table.name);
+  const namesList = columns.map(({ name }) => dialect.identifier(name)).join(", ");
   const conflict = mode === "upsert" ? conflictClause(dialect, table) : "";
+  const prefix = `INSERT INTO ${tableName} (${namesList}) VALUES `;
+  const constantPlaceholder = dialect.placeholder(1) === "?" && dialect.placeholder(2) === "?";
+  const constantTuple = constantPlaceholder
+    ? `(${Array.from({ length: width }, () => "?").join(", ")})`
+    : "";
+  const statements: Array<SqlStatement> = [];
 
-  return Array.from({ length: Math.ceil(rows.length / size) }, (_, index) => {
-    const batch = rows.slice(index * size, (index + 1) * size);
-    const tuples = batch.map((_row, rowIndex) => {
-      const placeholders = names.map((_name, column) =>
-        dialect.placeholder(rowIndex * width + column + 1),
-      );
+  for (let offset = 0; offset < rows.length; offset += size) {
+    const end = Math.min(offset + size, rows.length);
+    const count = end - offset;
+    const tuples = new Array<string>(count);
+    const values = new Array<ReturnType<SqlDialect["value"]>>(count * width);
 
-      return `(${placeholders.join(", ")})`;
+    for (let rowIndex = 0; rowIndex < count; rowIndex += 1) {
+      const row = rows[offset + rowIndex];
+
+      if (constantPlaceholder) {
+        tuples[rowIndex] = constantTuple;
+      } else {
+        const placeholders = new Array<string>(width);
+
+        for (let column = 0; column < width; column += 1) {
+          placeholders[column] = dialect.placeholder(rowIndex * width + column + 1);
+        }
+
+        tuples[rowIndex] = `(${placeholders.join(", ")})`;
+      }
+
+      if (row !== undefined) {
+        const base = rowIndex * width;
+
+        for (let columnIndex = 0; columnIndex < width; columnIndex += 1) {
+          const column = columns[columnIndex];
+
+          if (column !== undefined) {
+            values[base + columnIndex] = dialect.value(column.type, row[column.name]);
+          }
+        }
+      }
+    }
+
+    statements.push({
+      sql: `${prefix}${tuples.join(", ")}${conflict}`,
+      values,
     });
+  }
 
-    return {
-      sql: `INSERT INTO ${dialect.table(table.name)} (${names.join(", ")}) VALUES ${tuples.join(", ")}${conflict}`,
-      values: batch.flatMap((row) =>
-        table.columns.map(({ name, type }) => dialect.value(type, row[name])),
-      ),
-    };
-  });
+  return statements;
 };

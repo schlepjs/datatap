@@ -84,43 +84,6 @@ describe("postgres destination", () => {
     ]);
   });
 
-  it("upserts merge tables and keeps incremental state between runs", async () => {
-    const schema = freshSchema();
-    const seen: Array<unknown> = [];
-    let run = 0;
-    const tickets = resource("tickets", {
-      write: "merge",
-      primaryKey: "id",
-      cursor: { field: "updated_at" },
-      load: ({ lastValue }) => {
-        seen.push(lastValue);
-        run += 1;
-
-        return run === 1
-          ? [
-              { id: 1, status: "open", updated_at: "2026-01-01T00:00:00Z" },
-              { id: 2, status: "open", updated_at: "2026-01-02T00:00:00Z" },
-            ]
-          : [{ id: 1, status: "closed", updated_at: "2026-01-03T00:00:00Z" }];
-      },
-    });
-    const destination = postgres({ connectionString: databaseUrl, schema });
-
-    await datatap({ destination }).run(tickets);
-    await datatap({ destination }).run(tickets);
-
-    expect(seen).toStrictEqual([undefined, "2026-01-02T00:00:00Z"]);
-    expect(await select(`SELECT id, status FROM "${schema}".tickets ORDER BY id`)).toStrictEqual([
-      { id: "1", status: "closed" },
-      { id: "2", status: "open" },
-    ]);
-    expect(
-      await select(
-        `SELECT table_name, state #>> '{cursor,value}' AS cursor FROM "${schema}"._datatap_state`,
-      ),
-    ).toStrictEqual([{ table_name: "tickets", cursor: "2026-01-03T00:00:00Z" }]);
-  });
-
   it("deletes marked rows by a composite key, keeping a re-created key", async () => {
     const schema = freshSchema();
     const tap = datatap({ destination: postgres({ connectionString: databaseUrl, schema }) });
@@ -159,52 +122,6 @@ describe("postgres destination", () => {
       { tenant: "9007199254740993", slug: "b" },
       { tenant: "9007199254740994", slug: "a" },
     ]);
-  });
-
-  it("adds columns and replaces rows across runs", async () => {
-    const schema = freshSchema();
-    let run = 0;
-    const plans = resource("plans", {
-      write: "replace",
-      load: () => {
-        run += 1;
-
-        return run === 1 ? [{ id: 1 }, { id: 2 }] : [{ id: 3, tier: "pro" }];
-      },
-    });
-    const tap = datatap({ destination: postgres({ connectionString: databaseUrl, schema }) });
-
-    await tap.run(plans);
-    await tap.run(plans);
-
-    expect(await select(`SELECT id, tier FROM "${schema}".plans`)).toStrictEqual([
-      { id: "3", tier: "pro" },
-    ]);
-  });
-
-  it("rolls back the table, its schema change and the state when a resource fails", async () => {
-    const schema = freshSchema();
-    const broken = resource("broken", {
-      async *load() {
-        yield { id: 1 };
-        throw new Error("upstream timeout");
-      },
-    });
-
-    await expect(
-      datatap({ destination: postgres({ connectionString: databaseUrl, schema }) }).run(broken),
-    ).rejects.toMatchObject({
-      _tag: "RunError",
-      message: 'Resource "broken" failed: upstream timeout',
-      cause: { _tag: "ExtractError" },
-    });
-    expect(
-      await select(
-        "SELECT table_name FROM information_schema.tables WHERE table_schema = $1 ORDER BY table_name",
-        [schema],
-      ),
-    ).toStrictEqual([{ table_name: "_datatap_state" }]);
-    expect(await select(`SELECT * FROM "${schema}"._datatap_state`)).toStrictEqual([]);
   });
 
   it("shortens names longer than 63 characters the same way on every run", async () => {

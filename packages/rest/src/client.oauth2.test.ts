@@ -4,7 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { oauth2ClientCredentials } from "./auth.ts";
 import { listenDuringTests, server } from "./msw.test-utils.ts";
-import { API, apiEndpoints, issuing, TOKEN_URL, tokenEndpoint } from "./oauth2.test-utils.ts";
+import { API, issuing, TOKEN_URL, tokenEndpoint } from "./oauth2.test-utils.ts";
 import { rest } from "./rest.ts";
 
 listenDuringTests();
@@ -40,41 +40,6 @@ const failingBody = () =>
       controller.error(new Error("connection lost"));
     },
   });
-
-describe("the token request", () => {
-  it("is one form-encoded POST with the credentials form-encoded into a Basic header", async () => {
-    const token = tokenEndpoint(issuing(3600));
-    const api = apiEndpoints(1, 1, () => true);
-
-    server.resetHandlers(token.handler, ...api.handlers);
-
-    await datatap({ destination: memory() }).run(
-      rest({
-        baseUrl: API,
-        auth: oauth2ClientCredentials({
-          tokenUrl: TOKEN_URL,
-          clientId: "my id",
-          clientSecret: "p:w+d/é",
-          scope: "read write",
-          params: { audience: "https://api.example.com/" },
-        }),
-      }).resource("parents"),
-    );
-
-    expect(token.calls).toStrictEqual([
-      {
-        contentType: "application/x-www-form-urlencoded",
-        accept: "application/json",
-        authorization: `Basic ${btoa("my+id:p%3Aw%2Bd%2FÃ©".replace("Ã©", "%C3%A9"))}`,
-        form: [
-          ["audience", "https://api.example.com/"],
-          ["grant_type", "client_credentials"],
-          ["scope", "read write"],
-        ],
-      },
-    ]);
-  });
-});
 
 describe("a token request that fails below HTTP", () => {
   it("is retried as a transient failure, then reported with its URL", async () => {

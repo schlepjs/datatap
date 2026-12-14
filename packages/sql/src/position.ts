@@ -22,11 +22,14 @@ const StoredPosition = Schema.fromJsonString(
   }),
 );
 
+const encodeStored = Schema.encodeSync(StoredPosition);
+const decodeStored = Schema.decodeEffect(StoredPosition);
+
 export const encodePosition = (key: ReadonlyArray<KeyValue>): Position =>
-  position(Schema.encodeSync(StoredPosition)({ version: POSITION_VERSION, after: key }));
+  position(encodeStored({ version: POSITION_VERSION, after: key }));
 
 export const decodePosition = (stored: string, arity: number) =>
-  Schema.decodeEffect(StoredPosition)(stored).pipe(
+  decodeStored(stored).pipe(
     Effect.mapError(() => "it is not a position that datatap wrote"),
     Effect.flatMap(({ after }) =>
       after.length === arity

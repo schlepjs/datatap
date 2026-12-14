@@ -11,10 +11,12 @@ export interface CsvParser {
 }
 
 const QUOTE = '"';
-const CR = "\r";
-const LF = "\n";
+const QUOTE_CODE = 34;
+const CR_CODE = 13;
+const LF_CODE = 10;
 
 export const csvParser = (delimiter: string): CsvParser => {
+  const delimiterCode = delimiter.charCodeAt(0);
   let state: State = "start";
   let field = "";
   let fields: Array<string> = [];
@@ -46,46 +48,73 @@ export const csvParser = (delimiter: string): CsvParser => {
     return taken;
   };
 
-  const step = (char: string) => {
-    if (state === "quoted") {
-      if (char === QUOTE) {
-        state = "quote";
-      } else {
-        field += char;
-      }
-
-      return;
-    }
-
-    if (state === "quote" && char === QUOTE) {
-      field += QUOTE;
-      state = "quoted";
-
-      return;
-    }
-
-    if (char === CR || char === LF) {
-      endRecord();
-
-      return;
-    }
-
-    content = true;
-
-    if (char === delimiter) {
-      endField();
-    } else if (char === QUOTE && state === "start") {
-      state = "quoted";
-    } else {
-      field += char;
-      state = "plain";
-    }
-  };
-
   return {
     write: (text) => {
-      for (const char of text) {
-        step(char);
+      const length = text.length;
+      let index = 0;
+
+      while (index < length) {
+        if (state === "quoted") {
+          const nextQuote = text.indexOf(QUOTE, index);
+
+          if (nextQuote === -1) {
+            field += index === 0 ? text : text.slice(index);
+            break;
+          }
+
+          if (nextQuote > index) {
+            field += text.slice(index, nextQuote);
+          }
+
+          state = "quote";
+          index = nextQuote + 1;
+          continue;
+        }
+
+        const code = text.charCodeAt(index);
+
+        if (state === "quote" && code === QUOTE_CODE) {
+          field += QUOTE;
+          state = "quoted";
+          index += 1;
+          continue;
+        }
+
+        if (code === CR_CODE || code === LF_CODE) {
+          endRecord();
+          index += 1;
+          continue;
+        }
+
+        content = true;
+
+        if (code === delimiterCode) {
+          endField();
+          index += 1;
+          continue;
+        }
+
+        if (code === QUOTE_CODE && state === "start") {
+          state = "quoted";
+          index += 1;
+          continue;
+        }
+
+        const start = index;
+        index += 1;
+
+        while (index < length) {
+          const next = text.charCodeAt(index);
+
+          if (next === delimiterCode || next === CR_CODE || next === LF_CODE) {
+            break;
+          }
+
+          index += 1;
+        }
+
+        field += text.slice(start, index);
+        state = "plain";
       }
 
       return take();

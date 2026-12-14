@@ -1,7 +1,6 @@
 import type { JsonObject, JsonValue } from "@datatap/rest";
-import { isJsonObject, readPath } from "@datatap/rest/internal";
+import { isJsonObject } from "@datatap/rest/internal";
 import type { NextPage, Page, PageReader, Selection } from "@datatap/rest/internal";
-import { Option, Schema } from "effect";
 
 type Shape =
   | { readonly kind: "empty" }
@@ -10,11 +9,13 @@ type Shape =
       readonly kind: "nodes";
       readonly items: ReadonlyArray<JsonValue>;
       readonly pageInfo: JsonValue | undefined;
+      readonly totalCount: number | undefined;
     }
   | {
       readonly kind: "edges";
       readonly items: ReadonlyArray<JsonValue>;
       readonly pageInfo: JsonValue | undefined;
+      readonly totalCount: number | undefined;
     }
   | { readonly kind: "unselected" }
   | { readonly kind: "single"; readonly object: JsonObject }
@@ -22,8 +23,25 @@ type Shape =
 
 const DECLARES_AFTER = /\$after\b/;
 
-const classify = (body: JsonValue, dataPath: string): Shape => {
-  const value = readPath(body, `data.${dataPath}`);
+const readSegments = (value: JsonValue, segments: ReadonlyArray<string>): JsonValue | undefined => {
+  let current: JsonValue | undefined = value;
+
+  for (const segment of segments) {
+    if (!isJsonObject(current) || !Object.hasOwn(current, segment)) {
+      return undefined;
+    }
+
+    current = current[segment];
+  }
+
+  return current;
+};
+
+const totalCountOf = (value: JsonValue | undefined): number | undefined =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+
+const classify = (body: JsonValue, segments: ReadonlyArray<string>): Shape => {
+  const value = readSegments(body, segments);
 
   if (value === undefined || value === null) {
     return { kind: "empty" };
@@ -37,14 +55,14 @@ const classify = (body: JsonValue, dataPath: string): Shape => {
     return { kind: "scalar" };
   }
 
-  const { nodes, edges, pageInfo } = value;
+  const { nodes, edges, pageInfo, totalCount } = value;
 
   if (Array.isArray(nodes)) {
-    return { kind: "nodes", items: nodes, pageInfo };
+    return { kind: "nodes", items: nodes, pageInfo, totalCount: totalCountOf(totalCount) };
   }
 
   if (Array.isArray(edges)) {
-    return { kind: "edges", items: edges, pageInfo };
+    return { kind: "edges", items: edges, pageInfo, totalCount: totalCountOf(totalCount) };
   }
 
   return Object.hasOwn(value, "pageInfo")
@@ -56,28 +74,97 @@ const NO_VARIABLES: JsonObject = {};
 
 const invalid = (message: string) => ({ kind: "invalid", message }) as const;
 
-const moreBeneath = (value: JsonValue, path: string): string | undefined => {
-  if (Array.isArray(value)) {
-    return firstMore(value.entries(), (index) => `${path}[${index}]`);
+const isJsonArray = (value: JsonValue): value is ReadonlyArray<JsonValue> => Array.isArray(value);
+
+const hasMoreBeneath = (value: JsonValue): boolean => {
+  if (isJsonArray(value)) {
+    for (const item of value) {
+      if (hasMoreBeneath(item)) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  if (!isJsonObject(value)) {
+    return false;
+  }
+
+  const pageInfo = value["pageInfo"];
+
+  if (isJsonObject(pageInfo) && pageInfo["hasNextPage"] === true) {
+    return true;
+  }
+
+  for (const key in value) {
+    if (Object.hasOwn(value, key)) {
+      const nested = value[key];
+
+      if (nested !== undefined && hasMoreBeneath(nested)) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+};
+
+const hasMoreInsideRecord = (record: JsonObject): boolean => {
+  for (const key in record) {
+    if (Object.hasOwn(record, key)) {
+      const nested = record[key];
+
+      if (nested !== undefined && hasMoreBeneath(nested)) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+};
+
+const morePathBeneath = (value: JsonValue, path: string): string | undefined => {
+  if (isJsonArray(value)) {
+    for (let index = 0; index < value.length; index += 1) {
+      const item = value[index];
+
+      if (item !== undefined) {
+        const found = morePathBeneath(item, `${path}[${index}]`);
+
+        if (found !== undefined) {
+          return found;
+        }
+      }
+    }
+
+    return undefined;
   }
 
   if (!isJsonObject(value)) {
     return undefined;
   }
 
-  const { pageInfo } = value;
+  const pageInfo = value["pageInfo"];
 
-  return isJsonObject(pageInfo) && pageInfo["hasNextPage"] === true
-    ? path
-    : firstMore(Object.entries(value), (key) => `${path}.${key}`);
+  if (isJsonObject(pageInfo) && pageInfo["hasNextPage"] === true) {
+    return path;
+  }
+
+  for (const [key, nested] of Object.entries(value)) {
+    const found = morePathBeneath(nested, `${path}.${key}`);
+
+    if (found !== undefined) {
+      return found;
+    }
+  }
+
+  return undefined;
 };
 
-const firstMore = <Key>(
-  entries: Iterable<readonly [Key, JsonValue]>,
-  pathAt: (key: Key) => string,
-) => {
-  for (const [key, inner] of entries) {
-    const found = moreBeneath(inner, pathAt(key));
+const firstMoreInRecord = (record: JsonObject, path: string): string | undefined => {
+  for (const [key, nested] of Object.entries(record)) {
+    const found = morePathBeneath(nested, `${path}.${key}`);
 
     if (found !== undefined) {
       return found;
@@ -92,27 +179,17 @@ const unfetchedPage = (path: string) =>
     `${path} has more pages (its pageInfo.hasNextPage is true), but datatap does not fetch the further pages of a nested connection, so the rest of its records would be lost. Load it as its own resource with parent and parentVariables, or leave pageInfo out of the nested selection to keep only its first page on purpose.`,
   );
 
-const recordsAt = (found: ReadonlyArray<readonly [JsonObject, string]>): Selection => {
-  for (const [record, path] of found) {
-    const nested = firstMore(Object.entries(record), (key) => `${path}.${key}`);
-
-    if (nested !== undefined) {
-      return unfetchedPage(nested);
-    }
-  }
-
-  return { kind: "records", records: found.map(([record]) => record) };
-};
-
 const objectsOf = (
   items: ReadonlyArray<JsonValue>,
   label: string,
   skipNull: boolean,
   pathAt: (index: number) => string,
 ): Selection => {
-  const found: Array<readonly [JsonObject, string]> = [];
+  const records: Array<JsonObject> = [];
 
-  for (const [index, item] of items.entries()) {
+  for (let index = 0; index < items.length; index += 1) {
+    const item = items[index];
+
     if (skipNull && item === null) {
       continue;
     }
@@ -121,16 +198,22 @@ const objectsOf = (
       return invalid(`${label} contains items that are not JSON objects.`);
     }
 
-    found.push([item, pathAt(index)]);
+    if (hasMoreInsideRecord(item)) {
+      return unfetchedPage(firstMoreInRecord(item, pathAt(index)) ?? pathAt(index));
+    }
+
+    records.push(item);
   }
 
-  return recordsAt(found);
+  return { kind: "records", records };
 };
 
 const nodesOfEdges = (edges: ReadonlyArray<JsonValue>, where: string): Selection => {
-  const found: Array<readonly [JsonObject, string]> = [];
+  const records: Array<JsonObject> = [];
 
-  for (const [index, edge] of edges.entries()) {
+  for (let index = 0; index < edges.length; index += 1) {
+    const edge = edges[index];
+
     if (edge === null) {
       continue;
     }
@@ -147,10 +230,16 @@ const nodesOfEdges = (edges: ReadonlyArray<JsonValue>, where: string): Selection
       );
     }
 
-    found.push([node, `${where}.edges[${index}].node`]);
+    if (hasMoreInsideRecord(node)) {
+      const path = `${where}.edges[${index}].node`;
+
+      return unfetchedPage(firstMoreInRecord(node, path) ?? path);
+    }
+
+    records.push(node);
   }
 
-  return recordsAt(found);
+  return { kind: "records", records };
 };
 
 const select = (shape: Shape, where: string): Selection => {
@@ -173,28 +262,17 @@ const select = (shape: Shape, where: string): Selection => {
       );
     }
     case "single": {
-      return recordsAt([[shape.object, where]]);
+      if (hasMoreInsideRecord(shape.object)) {
+        return unfetchedPage(firstMoreInRecord(shape.object, where) ?? where);
+      }
+
+      return { kind: "records", records: [shape.object] };
     }
     case "scalar": {
       return invalid(`${where} is not an object or an array.`);
     }
   }
 };
-
-const TotalCount = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
-
-const Counted = Schema.Union([
-  Schema.Struct({ nodes: Schema.Array(Schema.Unknown), totalCount: TotalCount }),
-  Schema.Struct({ edges: Schema.Array(Schema.Unknown), totalCount: TotalCount }),
-]);
-
-const totalOf = (body: JsonValue, dataPath: string) =>
-  Option.getOrUndefined(
-    Option.map(
-      Schema.decodeUnknownOption(Counted)(readPath(body, `data.${dataPath}`)),
-      ({ totalCount }) => totalCount,
-    ),
-  );
 
 const DONE: NextPage = { kind: "done" };
 
@@ -263,11 +341,31 @@ const next = (shape: Shape, page: Page): NextPage => {
 
 export const connectionReader = (dataPath: string): PageReader => {
   const where = `data.${dataPath}`;
+  const segments = where.split(".");
+  let cachedBody: JsonValue | undefined;
+  let cachedShape: Shape | undefined;
+
+  const shapeOf = (body: JsonValue): Shape => {
+    if (body === cachedBody && cachedShape !== undefined) {
+      return cachedShape;
+    }
+
+    const shape = classify(body, segments);
+
+    cachedBody = body;
+    cachedShape = shape;
+
+    return shape;
+  };
 
   return {
     first: (request) => request,
-    select: (body) => select(classify(body, dataPath), where),
-    next: (page) => next(classify(page.body, dataPath), page),
-    estimatedTotal: (page) => totalOf(page.body, dataPath),
+    select: (body) => select(shapeOf(body), where),
+    next: (page) => next(shapeOf(page.body), page),
+    estimatedTotal: (page) => {
+      const shape = shapeOf(page.body);
+
+      return shape.kind === "nodes" || shape.kind === "edges" ? shape.totalCount : undefined;
+    },
   };
 };

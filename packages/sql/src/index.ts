@@ -2,7 +2,13 @@ export type { SqlCatalog } from "./catalog.ts";
 export { sqlConnection } from "./connection.ts";
 export { sqlDestination } from "./destination.ts";
 export type { SqlDestinationOptions } from "./destination.ts";
-export { castStateAsText, onConflictDoUpdate, orderNullsFirst } from "./dialect.ts";
+export {
+  castStateAsText,
+  hash32,
+  onConflictDoUpdate,
+  orderNullsFirst,
+  quoteDouble,
+} from "./dialect.ts";
 export type { SqlDialect } from "./dialect.ts";
 export { SqlDriver, writeWithStatements } from "./driver.ts";
 export type { OpenTransaction } from "./driver.ts";

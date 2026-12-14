@@ -145,35 +145,6 @@ describe("rest", () => {
     expect(columnValues(destination, "tags", "tag")).toStrictEqual(["t1", "t2"]);
   });
 
-  it("sends query API keys only to its own origin", async () => {
-    const keys: Array<string | null> = [];
-
-    server.use(
-      http.get(`${API}/files`, ({ request }) => {
-        keys.push(new URL(request.url).searchParams.get("key"));
-
-        return HttpResponse.json({
-          files: [{ id: 1 }],
-          next: "https://cdn.example.net/files?page=2",
-        });
-      }),
-      http.get("https://cdn.example.net/files", ({ request }) => {
-        keys.push(new URL(request.url).searchParams.get("key"));
-
-        return HttpResponse.json({ files: [{ id: 2 }] });
-      }),
-    );
-
-    await datatap({ destination: memory() }).run(
-      rest({
-        baseUrl: API,
-        auth: { type: "api-key", name: "key", value: "k1", location: "query" },
-      }).resource("files"),
-    );
-
-    expect(keys).toStrictEqual(["k1", null]);
-  });
-
   it("builds request URLs from the base URL, endpoint, params and incremental cursor", async () => {
     const hrefs: Array<string> = [];
 

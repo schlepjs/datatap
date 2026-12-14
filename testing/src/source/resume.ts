@@ -2,29 +2,17 @@ import { datatap, memory } from "@datatap/core";
 import type { MemoryDestination, Resource } from "@datatap/core";
 import { Predicate, Schema } from "effect";
 
+import { readDecodedState } from "../state.ts";
 import type { SourceHarness } from "./harness.ts";
 import type { ResumeScenario } from "./scenarios.ts";
 import { byId, labelOf, storedRows } from "./support.ts";
-
-const ProgressState = Schema.fromJsonString(
-  Schema.Struct({ progress: Schema.optional(Schema.Struct({ position: Schema.String })) }),
-);
 
 const PositionKey = Schema.fromJsonString(
   Schema.Struct({ version: Schema.Literal(1), after: Schema.Tuple([Schema.Finite]) }),
 );
 
-const storedPosition = async (destination: MemoryDestination, table: string) => {
-  const connection = await destination.connect();
-
-  try {
-    const raw = await connection.readState(table, new AbortController().signal);
-
-    return raw === undefined ? undefined : Schema.decodeSync(ProgressState)(raw).progress?.position;
-  } finally {
-    await connection.close();
-  }
-};
+const storedPosition = async (destination: MemoryDestination, table: string) =>
+  (await readDecodedState(destination, table))?.progress?.position;
 
 const idsFrom = async (resource: Resource, resumeFrom: string | undefined) => {
   const ids: Array<number> = [];

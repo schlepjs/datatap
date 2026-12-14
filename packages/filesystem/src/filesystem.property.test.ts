@@ -1,4 +1,5 @@
 import type { Row } from "@datatap/core";
+import { parseIsoTimestampMicros } from "@datatap/core/internal";
 import { describeDestinationContract } from "@datatap/testing";
 import { Predicate, Schema } from "effect";
 import { parquetMetadataAsync, parquetReadObjects } from "hyparquet";
@@ -10,7 +11,6 @@ import { filesystem } from "./filesystem.ts";
 import { manifestOf } from "./filesystem.test-utils.ts";
 import { localDirectory } from "./local-directory.ts";
 import type { Storage } from "./storage.ts";
-import { toEpochMicros } from "./timestamp.ts";
 
 const CellValue = Schema.Union([
   Schema.String,
@@ -154,7 +154,7 @@ const readJsonlTimestampColumn = async (storage: Storage, table: string, column:
       return text;
     }
 
-    const micros = toEpochMicros(text);
+    const micros = parseIsoTimestampMicros(text);
 
     return micros === undefined ? text : String(micros);
   });

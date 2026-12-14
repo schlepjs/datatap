@@ -41,19 +41,25 @@ const appendRows = (appender: DuckDBAppender, table: TableSchema, rows: Readonly
 const runOn = (connection: DuckDBConnection) => (sql: string) =>
   attemptPromise(() => connection.run(sql));
 
-const appended = (connection: DuckDBConnection, table: TableSchema, rows: ReadonlyArray<Row>) =>
-  Effect.acquireUseRelease(
+const appended = (connection: DuckDBConnection, table: TableSchema, rows: ReadonlyArray<Row>) => {
+  let closed = false;
+
+  return Effect.acquireUseRelease(
     attemptPromise(() => connection.createAppender(STAGE, "main", "temp")),
     (appender) =>
       attempt(() => {
         appendRows(appender, table, rows);
+        closed = true;
         appender.closeSync();
       }),
     (appender) =>
-      attempt(() => appender.closeSync()).pipe(
-        Effect.ignore({ log: "Warn", message: "Closing the appender failed" }),
-      ),
+      closed
+        ? Effect.void
+        : attempt(() => appender.closeSync()).pipe(
+            Effect.ignore({ log: "Warn", message: "Closing the appender failed" }),
+          ),
   );
+};
 
 export const appendWriter =
   (connection: DuckDBConnection) =>

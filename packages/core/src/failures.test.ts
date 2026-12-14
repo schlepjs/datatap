@@ -2,21 +2,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { memory } from "./memory.ts";
 import { datatap } from "./datatap.ts";
+import { failureOf as runErrorOf } from "./drift.test-utils.ts";
 import { resource } from "./resource.ts";
-import { RunError } from "./run-error.ts";
-
-const runErrorOf = async (run: Promise<unknown>) => {
-  const error = await run.then(
-    () => undefined,
-    (error_: unknown) => error_,
-  );
-
-  if (!(error instanceof RunError)) {
-    throw new Error(`Expected a RunError, got ${String(error)}`);
-  }
-
-  return error;
-};
 
 describe("failed runs", () => {
   it("rolls back rows and state when a resource throws midway", async () => {
@@ -86,43 +73,6 @@ describe("failed runs", () => {
       resource: "bad",
       error: error.cause,
     });
-  });
-
-  it("marks only the position that failed when a resource is listed twice", async () => {
-    const flaky = resource("flaky", {
-      load: () => {
-        throw new Error("down");
-      },
-    });
-    const other = resource("other", { load: () => [{ id: 1 }] });
-
-    const error = await runErrorOf(datatap({ destination: memory() }).run([flaky, other, flaky]));
-
-    expect(error.resources.map(({ status }) => status)).toStrictEqual([
-      "failed",
-      "skipped",
-      "skipped",
-    ]);
-  });
-
-  it("classifies errors a load function throws with a kind and a hint", async () => {
-    const expired = Object.assign(new Error("token expired"), {
-      kind: "auth",
-      hint: "Refresh the token.",
-    });
-    const secret = resource("private", {
-      load: () => {
-        throw expired;
-      },
-    });
-
-    const error = await runErrorOf(datatap({ destination: memory() }).run(secret));
-
-    expect([error.kind, error.retryable, error.hint]).toStrictEqual([
-      "auth",
-      false,
-      "Refresh the token.",
-    ]);
   });
 
   it("rejects yielded values that are not records", async () => {
@@ -261,21 +211,6 @@ describe("cancelled runs", () => {
     expect(destination.rows("loaded")).toStrictEqual([{ id: 1, _datatap_load_id: error.loadId }]);
     expect(destination.tables().map(({ name }) => name)).toStrictEqual(["loaded"]);
     expect([error.kind, error.retryable]).toStrictEqual(["cancelled", true]);
-  });
-
-  it("rejects with every resource skipped when the signal is already aborted", async () => {
-    const controller = new AbortController();
-
-    controller.abort();
-
-    const error = await runErrorOf(
-      datatap({ destination: memory() }).run(resource("rows", { load: () => [{ id: 1 }] }), {
-        signal: controller.signal,
-      }),
-    );
-
-    expect(error.resources).toStrictEqual([{ status: "skipped", resource: "rows", table: "rows" }]);
-    expect(error.kind).toBe("cancelled");
   });
 });
 

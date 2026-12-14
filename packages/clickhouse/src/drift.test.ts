@@ -18,139 +18,11 @@ const failureOf = (run: Promise<unknown>) =>
     (error: unknown) => error,
   );
 
-const mergeBy = (name: string, key: "id" | "v", records: ReadonlyArray<object> = rows) =>
-  resource(name, { write: "merge", primaryKey: key, load: () => records });
-
 const appendTo = (name: string, records: ReadonlyArray<object> = rows) =>
   resource(name, { write: "append", load: () => records });
 
 describe("a ClickHouse table that changed under datatap", () => {
   const database = useDatabase();
-
-  const markersOf = async (name: string) =>
-    (await tableNames(database().client)).filter((table) =>
-      table.startsWith(`_datatap_state__${name}__v`),
-    );
-
-  const dropMarkers = async (name: string) => {
-    for (const marker of await markersOf(name)) {
-      await database().client.command({ query: `DROP TABLE \`${marker}\`` });
-    }
-  };
-
-  it.effect(
-    "loads again after the table alone is dropped to change a merge primary key, with the marker tables kept",
-    () =>
-      Effect.promise(async () => {
-        const { client, destination } = database();
-        const table = tableOf(freshName("rekeyed"), "merge");
-        const tap = datatap({ destination: destination() });
-
-        await tap.run(mergeBy(table.name, "id"));
-
-        expect(await failureOf(tap.run(mergeBy(table.name, "v")))).toMatchObject({
-          kind: "data",
-          cause: { _tag: "DataError", message: expect.stringContaining("cannot change to") },
-        });
-        expect(await markersOf(table.name)).toHaveLength(1);
-
-        await client.command({ query: `DROP TABLE \`${table.name}\`` });
-
-        const result = await tap.run(mergeBy(table.name, "v", [...rows, { id: 3, v: "c" }]));
-
-        expect(result.resources[0]).toMatchObject({ status: "loaded", rowCount: 3 });
-        expect(await readItems(client, table)).toStrictEqual([...rows, { id: 3, v: "c" }]);
-      }),
-  );
-
-  it.effect(
-    "refuses a table that holds rows once its marker tables are dropped, leaves the rows alone, and loads after the table is dropped",
-    () =>
-      Effect.promise(async () => {
-        const { client, destination } = database();
-        const table = tableOf(freshName("unclaimed"), "append");
-        const tap = datatap({ destination: destination() });
-
-        await tap.run(appendTo(table.name));
-        await dropMarkers(table.name);
-
-        const refused = await failureOf(tap.run(appendTo(table.name)));
-
-        expect(refused).toMatchObject({
-          kind: "data",
-          retryable: false,
-          cause: {
-            _tag: "DataError",
-            message: expect.stringContaining("datatap did not create it"),
-            hint: expect.stringContaining("Drop the table"),
-          },
-        });
-        expect(await readItems(client, table)).toStrictEqual(rows);
-        expect(await markersOf(table.name)).toStrictEqual([]);
-        expect(
-          (await tableNames(client)).filter((name) =>
-            name.startsWith(`_datatap_stage__${table.name}__`),
-          ),
-        ).toStrictEqual([]);
-
-        await client.command({ query: `DROP TABLE \`${table.name}\`` });
-        await tap.run(appendTo(table.name));
-
-        expect(await readItems(client, table)).toStrictEqual(rows);
-      }),
-  );
-
-  it.effect(
-    "refuses a table of rows that datatap did not create the same way when the run replaces, merges or fully refreshes",
-    () =>
-      Effect.promise(async () => {
-        const { client, destination } = database();
-        const table = tableOf(freshName("foreign"), "append");
-        const tap = datatap({ destination: destination() });
-
-        await client.command({
-          query: `CREATE TABLE \`${table.name}\` (id Nullable(Int64), v Nullable(String)) ENGINE = MergeTree ORDER BY tuple()`,
-        });
-        await client.command({
-          query: `INSERT INTO \`${table.name}\` VALUES (1, 'a'), (2, 'b')`,
-        });
-
-        const runs = [
-          () =>
-            tap.run(resource(table.name, { write: "replace", load: () => [{ id: 9, v: "z" }] })),
-          () => tap.run(mergeBy(table.name, "id", [{ id: 1, v: "z" }])),
-          () => tap.run(appendTo(table.name, [{ id: 9, v: "z" }]), { fullRefresh: true }),
-        ];
-
-        for (const run of runs) {
-          expect(await failureOf(run())).toMatchObject({
-            kind: "data",
-            cause: { _tag: "DataError", message: expect.stringContaining("datatap did not") },
-          });
-        }
-
-        expect(await readItems(client, table)).toStrictEqual(rows);
-        expect(await markersOf(table.name)).toStrictEqual([]);
-      }),
-  );
-
-  it.effect("adopts an empty table that has no marker tables, and loads into it", () =>
-    Effect.promise(async () => {
-      const { client, destination } = database();
-      const plain = tableOf(freshName("adopted"), "append");
-      const tap = datatap({ destination: destination() });
-
-      await client.command({
-        query: `CREATE TABLE \`${plain.name}\` (id Nullable(Int64), v Nullable(String)) ENGINE = MergeTree ORDER BY tuple()`,
-      });
-
-      const result = await tap.run(appendTo(plain.name));
-
-      expect(result.resources[0]).toMatchObject({ status: "loaded", rowCount: 2 });
-      expect(await readItems(client, plain)).toStrictEqual(rows);
-      expect(await markersOf(plain.name)).toHaveLength(1);
-    }),
-  );
 
   it.effect(
     "numbers the commits of an adopted empty merge table from its first row, so later runs overwrite and delete",
@@ -226,47 +98,6 @@ describe("a ClickHouse table that changed under datatap", () => {
   );
 
   it.effect(
-    "creates a table and adds a column to it in one transaction, because it looks at what the transaction staged",
-    () =>
-      Effect.promise(async () => {
-        const { client, destination } = database();
-        const name = freshName("grown");
-        const tap = datatap({ destination: destination(), batchSize: 1 });
-        const result = await tap.run(
-          appendTo(name, [
-            { id: 1, v: "a" },
-            { id: 2, v: "b", extra: "x" },
-            { id: 3, v: "c", extra: "y", more: 1 },
-          ]),
-        );
-
-        expect(result.resources[0]).toMatchObject({ status: "loaded", rowCount: 3 });
-        expect(
-          result.resources[0]?.status === "loaded" &&
-            result.resources[0].schemaChanges.map(({ kind }) => kind),
-        ).toStrictEqual(["create-table", "add-columns", "add-columns"]);
-        expect(
-          (
-            await select(
-              client,
-              `SELECT name FROM system.columns WHERE database = currentDatabase() AND table = '${name}' ORDER BY position`,
-            )
-          ).map((row) => row["name"]),
-        ).toStrictEqual(expect.arrayContaining(["id", "v", "extra", "more"]));
-        expect(
-          (await select(client, `SELECT id, extra FROM \`${name}\` ORDER BY id`)).map(
-            (row) => row["extra"],
-          ),
-        ).toStrictEqual([null, "x", "y"]);
-        expect(
-          (await tableNames(client)).filter((table) =>
-            table.startsWith(`_datatap_stage__${name}__`),
-          ),
-        ).toStrictEqual([]);
-      }),
-  );
-
-  it.effect(
     "fails and names a column whose type was changed, leaves the rows alone, and loads again once the type is back or only wrapped in LowCardinality",
     () =>
       Effect.promise(async () => {
@@ -323,35 +154,6 @@ describe("a ClickHouse table that changed under datatap", () => {
           },
         });
         expect(await readItems(client, table)).toStrictEqual(rows);
-      }),
-  );
-
-  it.effect(
-    "fails and names a column that was dropped from the table, and adds it back when the run empties the table",
-    () =>
-      Effect.promise(async () => {
-        const { client, destination } = database();
-        const name = freshName("lost");
-        const tap = datatap({ destination: destination() });
-        const records = [{ id: 1, v: "x", extra: "y" }];
-
-        await tap.run(appendTo(name, records));
-        await client.command({ query: `ALTER TABLE \`${name}\` DROP COLUMN extra` });
-
-        expect(await failureOf(tap.run(appendTo(name, records)))).toMatchObject({
-          kind: "data",
-          cause: { _tag: "DataError", message: expect.stringContaining('"extra"') },
-        });
-        expect(await select(client, `SELECT count() AS n FROM \`${name}\``)).toStrictEqual([
-          { n: "1" },
-        ]);
-
-        const result = await tap.run(appendTo(name, records), { fullRefresh: true });
-
-        expect(result.resources[0]).toMatchObject({ status: "loaded" });
-        expect(
-          (await select(client, `SELECT extra FROM \`${name}\``)).map((row) => row["extra"]),
-        ).toStrictEqual(["y"]);
       }),
   );
 

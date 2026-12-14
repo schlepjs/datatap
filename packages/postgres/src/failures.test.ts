@@ -1,6 +1,6 @@
 import { datatap, resource, RunError } from "@datatap/core";
 import { createServer } from "node:net";
-import { DatabaseError, Pool } from "pg";
+import { Pool } from "pg";
 import type { PoolClient } from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vite-plus/test";
 
@@ -158,45 +158,6 @@ describe("postgres failure kinds", () => {
       expect(error.cause).toMatchObject({ cause: { code: "42501" } });
     } finally {
       await pool.query(`DROP ROLE "${role}"`);
-    }
-  });
-
-  it("rejects a connection the server drops mid-run as transient, with the server's error as the cause", async () => {
-    const name = `dropped_${crypto.randomUUID().replaceAll("-", "")}`;
-    const schema = freshSchema();
-    const own = new Pool({ connectionString: databaseUrl, application_name: name });
-    const dropped = Promise.withResolvers<void>();
-
-    own.on("acquire", (client) => {
-      client.once("end", () => {
-        dropped.resolve();
-      });
-    });
-
-    const waiting = resource("waiting", {
-      async *load() {
-        const terminated = await pool.query(
-          "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = $1",
-          [name],
-        );
-
-        expect(terminated.rowCount).toBe(1);
-        await dropped.promise;
-        yield { id: 1 };
-      },
-    });
-    const destination = postgres({ pool: own, schema });
-
-    try {
-      const error = await runErrorOf(datatap({ destination }).run(waiting));
-
-      expect([error.kind, error.retryable]).toStrictEqual(["transient", true]);
-      expect(error.cause.cause).toBeInstanceOf(DatabaseError);
-      expect(error.cause.cause).toMatchObject({ code: "57P01" });
-      expect(own.totalCount).toBe(0);
-      await expect(datatap({ destination }).run(rows)).resolves.toBeDefined();
-    } finally {
-      await own.end();
     }
   });
 

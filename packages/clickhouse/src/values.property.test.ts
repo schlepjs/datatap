@@ -1,83 +1,12 @@
 import type { TableSchema } from "@datatap/core";
+import { formatUtcTimestampMicros } from "@datatap/core/internal";
 import { AdversarialText, describeEdgeMoment, EdgeMoment } from "@datatap/testing/generators";
 import { describe, expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 
-import { encodeRows, encodeValue, toUtcTimestamp } from "./values.ts";
-
-const MICROS_PER_SECOND = 1_000_000n;
-
-const canonical = (epochMicros: string) => {
-  const micros = BigInt(epochMicros);
-  const fraction = ((micros % MICROS_PER_SECOND) + MICROS_PER_SECOND) % MICROS_PER_SECOND;
-  const seconds = (micros - fraction) / MICROS_PER_SECOND;
-  const whole = new Date(Number(seconds) * 1000).toISOString().slice(0, 19);
-
-  return `${whole}.${fraction.toString().padStart(6, "0")}Z`;
-};
+import { encodeRows, encodeValue } from "./values.ts";
 
 const ColumnType = Schema.Literals(["text", "bigint", "double", "bool", "timestamp", "json"]);
-
-describe("toUtcTimestamp", () => {
-  it.prop(
-    "writes the UTC instant with six fraction digits for every spelling the engine accepts",
-    [EdgeMoment],
-    ([moment]) => {
-      const info = describeEdgeMoment(moment);
-
-      expect(info.isTimestamp ? toUtcTimestamp(info.text) : undefined).toBe(
-        info.isTimestamp ? canonical(info.epochMicros) : undefined,
-      );
-    },
-    { arbitrary: { runs: 500 } },
-  );
-
-  it.prop("keeps an instant that is already canonical", [EdgeMoment], ([moment]) => {
-    const info = describeEdgeMoment(moment);
-    const text = canonical(info.epochMicros);
-
-    expect(info.isTimestamp ? toUtcTimestamp(text) : text).toBe(text);
-  });
-
-  it.prop("orders text the way it orders instants", [EdgeMoment, EdgeMoment], ([left, right]) => {
-    const [first, second] = [describeEdgeMoment(left), describeEdgeMoment(right)];
-
-    expect(
-      first.isTimestamp && second.isTimestamp
-        ? [
-            toUtcTimestamp(first.text) < toUtcTimestamp(second.text),
-            toUtcTimestamp(first.text) > toUtcTimestamp(second.text),
-          ]
-        : [false, false],
-    ).toStrictEqual(
-      first.isTimestamp && second.isTimestamp
-        ? [
-            BigInt(first.epochMicros) < BigInt(second.epochMicros),
-            BigInt(first.epochMicros) > BigInt(second.epochMicros),
-          ]
-        : [false, false],
-    );
-  });
-
-  it.each(["not a timestamp", "2026-01-02", "2026-01-02T03:04:05", "12:30:00Z", ""])(
-    "returns %j unchanged",
-    (text) => {
-      expect(toUtcTimestamp(text)).toBe(text);
-    },
-  );
-
-  it("fills missing seconds and fraction digits", () => {
-    expect([
-      toUtcTimestamp("2026-01-02T03:04Z"),
-      toUtcTimestamp("2026-01-02 03:04:05.5+01:30"),
-      toUtcTimestamp("2026-01-02t03:04:05.123456789-0230"),
-    ]).toStrictEqual([
-      "2026-01-02T03:04:00.000000Z",
-      "2026-01-02T01:34:05.500000Z",
-      "2026-01-02T05:34:05.123456Z",
-    ]);
-  });
-});
 
 describe("encodeValue", () => {
   it.prop(
@@ -114,7 +43,7 @@ describe("encodeValue", () => {
         written(text),
         info.isTimestamp
           ? type === "timestamp"
-            ? canonical(info.epochMicros)
+            ? formatUtcTimestampMicros(BigInt(info.epochMicros))
             : info.text
           : undefined,
       ]);

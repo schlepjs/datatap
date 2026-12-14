@@ -1,7 +1,6 @@
-import { VERSION_COLUMN } from "@datatap/core/internal";
+import { decodeOrFail, VERSION_COLUMN } from "@datatap/core/internal";
 import { Effect, Schema } from "effect";
 
-import { decodeOrFail } from "./client.ts";
 import type { Client } from "./client.ts";
 import { isVersionedEngine } from "./engine.ts";
 import { quoteIdentifier } from "./quoting.ts";

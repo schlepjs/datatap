@@ -13,9 +13,6 @@ export type RestRecord = object;
 export const isJsonObject = (value: JsonValue | undefined): value is JsonObject =>
   Predicate.isObject(value) && !Array.isArray(value);
 
-const isJsonArray = (value: JsonValue | undefined): value is ReadonlyArray<JsonValue> =>
-  Array.isArray(value);
-
 export const readPath = (value: JsonValue, path: string) =>
   path
     .split(".")
@@ -37,7 +34,7 @@ const selectAt = (body: JsonValue, dataPath: string): Selection => {
     return { kind: "records", records: [] };
   }
 
-  if (isJsonArray(target)) {
+  if (Array.isArray(target)) {
     return fromArray(target, `The response at "${dataPath}"`);
   }
 
@@ -51,7 +48,7 @@ export const selectRecords = (body: JsonValue, dataPath: string | undefined): Se
     return selectAt(body, dataPath);
   }
 
-  if (isJsonArray(body)) {
+  if (Array.isArray(body)) {
     return fromArray(body, "The response");
   }
 
@@ -59,9 +56,11 @@ export const selectRecords = (body: JsonValue, dataPath: string | undefined): Se
     return { kind: "invalid", message: "The response is not a JSON object or array." };
   }
 
-  const firstArray = Object.entries(body).find(([, value]) => isJsonArray(value));
+  for (const [key, value] of Object.entries(body)) {
+    if (Array.isArray(value)) {
+      return fromArray(value, `The response at "${key}"`);
+    }
+  }
 
-  return firstArray === undefined
-    ? { kind: "records", records: [body] }
-    : selectAt(body, firstArray[0]);
+  return { kind: "records", records: [body] };
 };

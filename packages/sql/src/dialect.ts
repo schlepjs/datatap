@@ -27,3 +27,18 @@ export const onConflictDoUpdate: SqlDialect["onConflict"] = (keys, updates) =>
 export const castStateAsText: SqlDialect["stateText"] = (column) => `CAST(${column} AS TEXT)`;
 
 export const orderNullsFirst: SqlDialect["nullsFirst"] = (column) => `${column} NULLS FIRST`;
+
+export const quoteDouble = (identifier: string) => `"${identifier.replaceAll('"', '""')}"`;
+
+const FNV_OFFSET = 0x81_1c_9d_c5;
+const FNV_PRIME = 0x01_00_01_93;
+
+export const hash32 = (text: string) => {
+  let hash = FNV_OFFSET;
+
+  for (const character of text) {
+    hash = Math.imul(hash ^ (character.codePointAt(0) ?? 0), FNV_PRIME);
+  }
+
+  return (hash >>> 0).toString(16).padStart(8, "0");
+};

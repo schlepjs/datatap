@@ -38,7 +38,7 @@ const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 const MAX_REDIRECTS = 20;
 
-const JsonText = Schema.fromJsonString(Schema.Json);
+const parseJsonText: (text: string) => JsonValue = JSON.parse;
 
 const describe = (cause: unknown) => (Predicate.isError(cause) ? cause.message : String(cause));
 
@@ -362,16 +362,15 @@ export class RestClient extends Context.Service<
               cause,
             }),
         });
-        const body = yield* Schema.decodeEffect(JsonText)(text).pipe(
-          Effect.mapError(
-            (cause) =>
-              new ResponseError({
-                url: href,
-                message: `${first.method} ${href} did not return valid JSON.`,
-                cause,
-              }),
-          ),
-        );
+        const body = yield* Effect.try({
+          try: () => parseJsonText(text),
+          catch: (cause) =>
+            new ResponseError({
+              url: href,
+              message: `${first.method} ${href} did not return valid JSON.`,
+              cause,
+            }),
+        });
         const failure = request.failureOf?.(response.headers, body);
 
         if (failure !== undefined) {

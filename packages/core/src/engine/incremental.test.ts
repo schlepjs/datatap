@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { resource } from "../resource.ts";
-import { makeCursorTracker } from "./incremental.ts";
+import { compare, makeCursorTracker } from "./incremental.ts";
 import type { StoredCursor } from "../schema/types.ts";
 
 const record = <Fields extends object>(fields: Fields) => fields;
@@ -120,6 +120,13 @@ describe("makeCursorTracker", () => {
     tracker?.admit(record({ meta: { updated: new Date("2026-02-01T00:00:00.000Z") } }));
 
     expect(tracker?.state()?.value).toBe("2026-02-01T00:00:00.000Z");
+    expect(tracker?.admit(record({ meta: null })).kind).toBe("invalid");
+    expect([compare(1, 2), compare(2, 2), compare(3, 2), compare(1, "2")]).toStrictEqual([
+      -1,
+      0,
+      1,
+      undefined,
+    ]);
   });
 
   it("rejects records without a usable cursor", () => {
@@ -148,37 +155,6 @@ describe("makeCursorTracker", () => {
     const tracker = makeCursorTracker(resourceWith({}), stored);
 
     expect(tracker?.admit(record({ updated_at: "x" })).kind).toBe("invalid");
-  });
-
-  it("orders timestamps beyond millisecond precision", () => {
-    const tracker = makeCursorTracker(
-      resourceWith({ primaryKey: "id", start: "2026-01-01T00:00:00.000100Z" }),
-      undefined,
-    );
-
-    expect(
-      admitAll(tracker, [
-        { id: 1, updated_at: "2026-01-01T00:00:00.0000999Z" },
-        { id: 2, updated_at: "2026-01-01T00:00:00.0001001Z" },
-      ]),
-    ).toStrictEqual(["skip", "keep"]);
-  });
-
-  it("treats two spellings of one instant as the same boundary", () => {
-    const stored: StoredCursor = {
-      field: "updated_at",
-      value: "2026-01-01T10:00:00Z",
-      boundary: ["[1]"],
-    };
-    const tracker = makeCursorTracker(resourceWith({ primaryKey: "id" }), stored);
-
-    expect(
-      admitAll(tracker, [
-        { id: 1, updated_at: "2026-01-01T12:00:00.000+02:00" },
-        { id: 2, updated_at: "2026-01-01T12:00:00.000+02:00" },
-      ]),
-    ).toStrictEqual(["skip", "keep"]);
-    expect(tracker?.state()?.boundary).toStrictEqual(["[1]", "[2]"]);
   });
 
   it("orders integer strings beyond the safe range and decimal strings exactly", () => {

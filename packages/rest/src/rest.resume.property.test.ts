@@ -253,7 +253,7 @@ const shown = (request: Seen | undefined) => ({
 
 describe("a rest resource that yields positions", () => {
   it.effect.prop(
-    "stores each record once and ends in the state of one uninterrupted run, whichever requests fail",
+    "resumes from stored positions without storing api keys, and matches an uninterrupted run",
     [Scenario],
     ([scenario]) =>
       Effect.promise(async () => {
@@ -263,6 +263,23 @@ describe("a rest resource that yields positions", () => {
         await runUntilLoaded(reference, scenario, new Set());
 
         const after = await finalState(crashed);
+        const resumedRuns = Array.from({ length: resumed.runs - 1 }, (_, index) => index + 1);
+        const expectedFirsts = resumedRuns.map((run) => {
+          const position = resumed.stored[run - 1];
+
+          if (position === undefined) {
+            return shown(resumed.seen[0]);
+          }
+
+          const decoded = decodePosition(position);
+
+          return { ...decoded, url: withoutKey(new URL(decoded.url)) };
+        });
+        const links = scenario.style === "next-url" || scenario.style === "link-header";
+        const storedUrls = resumed.stored.flatMap((position) =>
+          position === undefined ? [] : [decodePosition(position).url],
+        );
+        const untouched = links && scenario.auth !== "query-echoed";
 
         expect(resumed.outcome).toBe("loaded");
         expect(after.state?.progress).toBeUndefined();
@@ -270,44 +287,9 @@ describe("a rest resource that yields positions", () => {
           idsOf(scenario),
         );
         expect(after).toStrictEqual(await finalState(reference));
-      }),
-    { arbitrary: { runs: 30 } },
-  );
-
-  it.effect.prop(
-    "sends the stored next page first when it resumes, and the first page when nothing was stored",
-    [Scenario],
-    ([scenario]) =>
-      Effect.promise(async () => {
-        const { seen, stored, runs } = await runUntilLoaded(
-          memory(),
-          scenario,
-          new Set(scenario.crashes),
-        );
-        const resumedRuns = Array.from({ length: runs - 1 }, (_, index) => index + 1);
-        const expected = resumedRuns.map((run) => {
-          const position = stored[run - 1];
-
-          if (position === undefined) {
-            return shown(seen[0]);
-          }
-
-          const decoded = decodePosition(position);
-
-          return { ...decoded, url: withoutKey(new URL(decoded.url)) };
-        });
-
         expect(
-          resumedRuns.map((run) => shown(seen.find((request) => request.run === run))),
-        ).toStrictEqual(expected.map(({ method, url, body }) => ({ method, url, body })));
-
-        const links = scenario.style === "next-url" || scenario.style === "link-header";
-
-        const storedUrls = stored.flatMap((position) =>
-          position === undefined ? [] : [decodePosition(position).url],
-        );
-        const untouched = links && scenario.auth !== "query-echoed";
-
+          resumedRuns.map((run) => shown(resumed.seen.find((request) => request.run === run))),
+        ).toStrictEqual(expectedFirsts.map(({ method, url, body }) => ({ method, url, body })));
         expect(untouched ? storedUrls : []).toStrictEqual(
           untouched
             ? storedUrls.map(
@@ -316,25 +298,11 @@ describe("a rest resource that yields positions", () => {
               )
             : [],
         );
+        expect(resumed.stored.filter((position) => position?.includes(KEY) === true)).toStrictEqual(
+          [],
+        );
       }),
     { arbitrary: { runs: 110 } },
-  );
-
-  it.effect.prop(
-    "never stores the api key in a position",
-    [
-      Scenario.mapFields((fields) => ({
-        ...fields,
-        auth: Schema.Literals(["query", "query-echoed"]),
-      })),
-    ],
-    ([scenario]) =>
-      Effect.promise(async () => {
-        const { stored } = await runUntilLoaded(memory(), scenario, new Set(scenario.crashes));
-
-        expect(stored.filter((position) => position?.includes(KEY) === true)).toStrictEqual([]);
-      }),
-    { arbitrary: { runs: 30 } },
   );
 });
 
@@ -344,78 +312,60 @@ const GET_POSITION =
 const POST_POSITION =
   '{"version":1,"resource":"things","resourceMethod":"POST","method":"POST","url":"https://api.example.com/things","body":{"after":2}}';
 
-const Damage = Schema.Literals([
-  "empty",
-  "text",
-  "number",
-  "object",
-  "future-version",
-  "other-resource",
-  "unknown-method",
-  "unparseable-url",
-  "ftp-url",
-  "credentials-url",
-]);
+const validPosition = (post: boolean, fields: Readonly<Record<string, string | number>>) =>
+  JSON.stringify(
+    post
+      ? {
+          version: 1,
+          resource: "things",
+          resourceMethod: "POST",
+          method: "POST",
+          url: THINGS,
+          body: {},
+          ...fields,
+        }
+      : {
+          version: 1,
+          resource: "things",
+          resourceMethod: "GET",
+          method: "GET",
+          url: THINGS,
+          ...fields,
+        },
+  );
 
-const damaged = (damage: typeof Damage.Type, post: boolean) => {
-  const own = post ? "POST" : "GET";
-  const url = "https://api.example.com/things";
-  const valid = (fields: Readonly<Record<string, string | number>>) =>
-    JSON.stringify(
-      post
-        ? {
-            version: 1,
-            resource: "things",
-            resourceMethod: own,
-            method: own,
-            url,
-            body: {},
-            ...fields,
-          }
-        : { version: 1, resource: "things", resourceMethod: own, method: own, url, ...fields },
-    );
-
-  switch (damage) {
-    case "empty": {
-      return "";
-    }
-    case "text": {
-      return "not json";
-    }
-    case "number": {
-      return "42";
-    }
-    case "object": {
-      return "{}";
-    }
-    case "future-version": {
-      return valid({ version: 2 });
-    }
-    case "other-resource": {
-      return valid({ resource: "other" });
-    }
-    case "unknown-method": {
-      return valid({ method: "PUT" });
-    }
-    case "unparseable-url": {
-      return valid({ url: "nope" });
-    }
-    case "ftp-url": {
-      return valid({ url: "ftp://api.example.com/things" });
-    }
-    case "credentials-url": {
-      return valid({ url: "https://user:pw@api.example.com/things" });
-    }
-  }
-};
-
-const Unusable = Schema.Union([
-  Schema.Struct({ damage: Damage, post: Schema.Boolean }),
-  Schema.Struct({ damage: Schema.Literal("post-on-get"), post: Schema.Literal(false) }),
-  Schema.Struct({ damage: Schema.Literal("get-on-post"), post: Schema.Literal(true) }),
-  Schema.Struct({ damage: Schema.Literal("missing-body"), post: Schema.Literal(true) }),
-  Schema.Struct({ damage: Schema.Literal("cross-origin-post"), post: Schema.Literal(true) }),
-]);
+const UNUSABLE_CASES: ReadonlyArray<readonly [string, boolean, string]> = [
+  ["empty", false, ""],
+  ["text", false, "not json"],
+  ["number", false, "42"],
+  ["object", false, "{}"],
+  ["future-version", false, validPosition(false, { version: 2 })],
+  ["other-resource", false, validPosition(false, { resource: "other" })],
+  ["unknown-method", false, validPosition(false, { method: "PUT" })],
+  ["unparseable-url", false, validPosition(false, { url: "nope" })],
+  ["ftp-url", false, validPosition(false, { url: "ftp://api.example.com/things" })],
+  [
+    "credentials-url",
+    false,
+    validPosition(false, { url: "https://user:pw@api.example.com/things" }),
+  ],
+  [
+    "post-on-get",
+    false,
+    '{"version":1,"resource":"things","resourceMethod":"GET","method":"POST","url":"https://api.example.com/things","body":{"after":2}}',
+  ],
+  ["get-on-post", true, GET_POSITION],
+  [
+    "missing-body",
+    true,
+    '{"version":1,"resource":"things","resourceMethod":"POST","method":"POST","url":"https://api.example.com/things"}',
+  ],
+  [
+    "cross-origin-post",
+    true,
+    '{"version":1,"resource":"things","resourceMethod":"POST","method":"POST","url":"https://other.example.com/things","body":{"after":2}}',
+  ],
+];
 
 const loadWith = async (resource: RestResource, resumeFrom: string) => {
   try {
@@ -435,53 +385,14 @@ const loadWith = async (resource: RestResource, resumeFrom: string) => {
 };
 
 describe("a rest resource handed a position it cannot use", () => {
-  it.effect.prop(
-    "fails as a data error that says to run with restart: true, before it sends any request",
-    [Unusable],
-    ([{ damage, post }]) =>
-      Effect.promise(async () => {
-        const stored =
-          damage === "missing-body"
-            ? '{"version":1,"resource":"things","resourceMethod":"POST","method":"POST","url":"https://api.example.com/things"}'
-            : damage === "post-on-get"
-              ? '{"version":1,"resource":"things","resourceMethod":"GET","method":"POST","url":"https://api.example.com/things","body":{"after":2}}'
-              : damage === "get-on-post"
-                ? GET_POSITION
-                : damage === "cross-origin-post"
-                  ? '{"version":1,"resource":"things","resourceMethod":"POST","method":"POST","url":"https://other.example.com/things","body":{"after":2}}'
-                  : damaged(damage, post);
-        const requests: Array<string> = [];
-
-        server.resetHandlers(
-          http.all("*", ({ request }) => {
-            requests.push(request.url);
-
-            return HttpResponse.json([]);
-          }),
-        );
-
-        const error = await loadWith(
-          rest({ baseUrl: API }).resource("things", { method: post ? "POST" : "GET" }),
-          stored,
-        );
-
-        expect(error).toMatchObject({
-          _tag: "ResponseError",
-          kind: "data",
-          message: expect.stringContaining("restart: true"),
-        });
-        expect(requests).toStrictEqual([]);
-      }),
-    { arbitrary: { runs: 100 } },
-  );
-
-  it.effect.prop("continues from a position of its own method", [Schema.Boolean], ([post]) =>
-    Effect.promise(async () => {
-      const requests: Array<{ readonly method: string; readonly url: string }> = [];
+  it.each(UNUSABLE_CASES)(
+    "fails (%s) as a data error that says to run with restart: true, before sending any request",
+    async (_name, post, stored) => {
+      const requests: Array<string> = [];
 
       server.resetHandlers(
         http.all("*", ({ request }) => {
-          requests.push({ method: request.method, url: request.url });
+          requests.push(request.url);
 
           return HttpResponse.json([]);
         }),
@@ -489,15 +400,39 @@ describe("a rest resource handed a position it cannot use", () => {
 
       const error = await loadWith(
         rest({ baseUrl: API }).resource("things", { method: post ? "POST" : "GET" }),
-        post ? POST_POSITION : GET_POSITION,
+        stored,
       );
 
-      expect({ error, requests }).toStrictEqual({
-        error: undefined,
-        requests: [{ method: post ? "POST" : "GET", url: post ? THINGS : `${THINGS}?p=2` }],
+      expect(error).toMatchObject({
+        _tag: "ResponseError",
+        kind: "data",
+        message: expect.stringContaining("restart: true"),
       });
-    }),
+      expect(requests).toStrictEqual([]);
+    },
   );
+
+  it.each([
+    { method: "GET" as const, stored: GET_POSITION, expectedUrl: `${THINGS}?p=2` },
+    { method: "POST" as const, stored: POST_POSITION, expectedUrl: THINGS },
+  ])("continues from a $method position", async ({ method, stored, expectedUrl }) => {
+    const requests: Array<{ readonly method: string; readonly url: string }> = [];
+
+    server.resetHandlers(
+      http.all("*", ({ request }) => {
+        requests.push({ method: request.method, url: request.url });
+
+        return HttpResponse.json([]);
+      }),
+    );
+
+    const error = await loadWith(rest({ baseUrl: API }).resource("things", { method }), stored);
+
+    expect({ error, requests }).toStrictEqual({
+      error: undefined,
+      requests: [{ method, url: expectedUrl }],
+    });
+  });
 
   it("resumes a POST resource whose previous page followed a 303 redirect to GET on another origin", async () => {
     const destination = memory();

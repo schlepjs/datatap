@@ -16,7 +16,7 @@ import { Stream } from "effect";
 
 import { connectionReader } from "./connection.ts";
 import { graphqlFailureOf } from "./failure.ts";
-import { markCreated, parentOf, parentVariablesOf } from "./parent.ts";
+import { parentOf, parentVariablesOf } from "./parent.ts";
 import type { ParentOptions } from "./parent.ts";
 import type {
   GraphqlOptions,
@@ -122,6 +122,7 @@ export const graphql = (options: GraphqlOptions): GraphqlSource => {
       };
     };
     const plan: PagedPlan = {
+      source: "graphql",
       name,
       baseUrl: options.url,
       validate: schema === undefined ? undefined : validatorFor(name, schema),
@@ -162,7 +163,6 @@ export const graphql = (options: GraphqlOptions): GraphqlSource => {
     });
 
     registerPlan(created, plan);
-    markCreated(created);
 
     return created;
   }

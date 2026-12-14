@@ -27,8 +27,7 @@ export const safeIntegers = (
   name: string,
   value: ExactJson,
   context?: { readonly source?: string },
-): ExactJson => {
-  const exact = exactIntegers(name, value, context);
-
-  return typeof exact === "bigint" && Number.isSafeInteger(Number(exact)) ? Number(exact) : exact;
-};
+): ExactJson =>
+  typeof value === "number" && !Number.isSafeInteger(value)
+    ? exactIntegers(name, value, context)
+    : value;

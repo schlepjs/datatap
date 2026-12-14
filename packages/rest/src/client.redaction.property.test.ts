@@ -3,7 +3,8 @@ import { describe, expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw/http";
 
-import { oauth2ClientCredentials } from "./auth.ts";
+import { apiKey, basic, oauth2ClientCredentials } from "./auth.ts";
+import type { Auth } from "./auth.ts";
 import { listenDuringTests, server } from "./msw.test-utils.ts";
 import { API, TOKEN_URL, tokenEndpoint } from "./oauth2.test-utils.ts";
 import { rest } from "./rest.ts";
@@ -116,5 +117,81 @@ describe("error messages built from server text", () => {
         });
       }),
     { arbitrary: { runs: 110 } },
+  );
+
+  const StaticCredential = Schema.Literals(["bearer", "header-key", "query-key", "basic"]);
+  const StaticSecret = Schema.String.check(Schema.isPattern(/^Z[\w"\\%+/=.~-]{11,40}$/));
+  const authOf = (credential: typeof StaticCredential.Type, secret: string): Auth =>
+    credential === "bearer"
+      ? { type: "bearer", token: secret }
+      : credential === "header-key"
+        ? apiKey("x-api-key", secret)
+        : credential === "query-key"
+          ? apiKey("key", secret, "query")
+          : basic("user", secret);
+
+  it.effect.prop(
+    "never contain a static credential the request carried, wherever the server echoes it",
+    [
+      StaticCredential,
+      StaticSecret,
+      Schema.Literals(["body", "status-text"]),
+      Schema.Literals([400, 404, 500]),
+    ],
+    ([credential, secret, where, status]) =>
+      Effect.promise(async () => {
+        server.resetHandlers(
+          http.get(`${API}/things`, () =>
+            where === "body"
+              ? new HttpResponse(`bad credential ${secret}`, { status, statusText: "Failed" })
+              : new HttpResponse(null, { status, statusText: `bad credential ${secret}` }),
+          ),
+        );
+
+        const message = await datatap({ destination: memory() })
+          .run(
+            rest({
+              baseUrl: API,
+              auth: authOf(credential, secret),
+              retry: { maxRetries: 0 },
+            }).resource("things"),
+          )
+          .then(
+            () => "completed",
+            (error: unknown) =>
+              error instanceof RunError ? error.message : `not a RunError: ${String(error)}`,
+          );
+
+        expect({
+          leaked: spellingsOf(secret).filter((spelling) => message.includes(spelling)),
+          redacted: message.includes("bad credential [redacted]"),
+        }).toStrictEqual({ leaked: [], redacted: true });
+      }),
+    { arbitrary: { runs: 60 } },
+  );
+
+  it.each([404, 500])(
+    "leave the message alone when the credential is empty (%i)",
+    async (status) => {
+      server.resetHandlers(
+        http.get(`${API}/things`, () => new HttpResponse("nothing here", { status })),
+      );
+
+      const message = await datatap({ destination: memory() })
+        .run(
+          rest({
+            baseUrl: API,
+            auth: { type: "basic", username: "user", password: "" },
+            retry: { maxRetries: 0 },
+          }).resource("things"),
+        )
+        .then(
+          () => "completed",
+          (error: unknown) => (error instanceof RunError ? error.message : String(error)),
+        );
+
+      expect(message).toContain(": nothing here");
+      expect(message).not.toContain("[redacted]");
+    },
   );
 });

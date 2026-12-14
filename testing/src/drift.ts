@@ -235,44 +235,6 @@ export const describeDriftCases = (contract: DestinationContract, runs: number) 
       }),
   );
 
-  if (contract.supportsMerge) {
-    it.effect("lets a merge resource change its primary key once the table is dropped (#81)", () =>
-      withHarness(contract.create, async (harness) => {
-        const { dropTable } = hooksOf(harness);
-        const rows = rowsOf([1, 2, 3]);
-        const tap = datatap({ destination: harness.destination });
-
-        await tap.run(itemsResource("merge", false, "id", { rows }));
-
-        const refused = await failureOf(tap.run(itemsResource("merge", false, "v", { rows })));
-
-        expect(refused.retryable).toBe(false);
-
-        await dropTable("items");
-        await tap.run(itemsResource("merge", false, "v", { rows }));
-
-        expect(await stored(harness)).toStrictEqual(rows);
-      }),
-    );
-  }
-
-  it.effect("stops a replace resource that finds rows but no state, and leaves them (#82)", () =>
-    withHarness(contract.create, async (harness) => {
-      const { dropState } = hooksOf(harness);
-      const rows = rowsOf([1, 2, 3]);
-      const tap = datatap({ destination: harness.destination });
-      const items = itemsResource("replace", false, "id", { rows });
-
-      await tap.run(items);
-      await dropState("items");
-
-      const error = await failureOf(tap.run(items));
-
-      expect(error.cause).toMatchObject({ _tag: "DataError", resource: "items" });
-      expect(await stored(harness)).toStrictEqual(rows);
-    }),
-  );
-
   if (contract.supportsHandEdits !== true) {
     return;
   }

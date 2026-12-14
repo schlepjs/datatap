@@ -1,7 +1,5 @@
-import { castStateAsText, onConflictDoUpdate, orderNullsFirst } from "@datatap/sql";
+import { castStateAsText, onConflictDoUpdate, orderNullsFirst, quoteDouble } from "@datatap/sql";
 import type { SqlCatalog, SqlDialect } from "@datatap/sql";
-
-const quote = (identifier: string) => `"${identifier.replaceAll('"', '""')}"`;
 
 const types = {
   text: "VARCHAR",
@@ -13,8 +11,8 @@ const types = {
 } as const;
 
 export const duckdbDialect: SqlDialect = {
-  table: quote,
-  identifier: quote,
+  table: quoteDouble,
+  identifier: quoteDouble,
   types,
   keyTypes: types,
   stateTypes: { state: "JSON", updatedAt: "TIMESTAMPTZ" },

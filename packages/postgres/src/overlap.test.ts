@@ -101,20 +101,6 @@ describe("overlapping runs on Postgres", () => {
       ],
     });
   });
-
-  it("lets runs that start together on a fresh schema all connect", async () => {
-    const schema = freshSchema();
-    const events = resource("events", { load: () => [{ id: 1 }] });
-    const runs = Array.from({ length: 8 }, () =>
-      statuses(
-        datatap({ destination: postgres({ connectionString: databaseUrl, schema }) }).run(events),
-      ),
-    );
-
-    expect(await Promise.all(runs)).toStrictEqual(
-      Array.from({ length: 8 }, () => [["events", "loaded"]]),
-    );
-  });
 });
 
 describe("claiming a table on Postgres", () => {

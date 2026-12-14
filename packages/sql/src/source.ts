@@ -106,8 +106,17 @@ const pageItems = (
     : Effect.succeed([[...rows, encodePosition(next.key)], { kind: "after", key: next.key }]);
 };
 
-const withoutLoadId = (row: SourceRow): SourceRow =>
-  Object.fromEntries(Object.entries(row).filter(([column]) => column !== LOAD_ID_COLUMN));
+const stripLoadId = (rows: ReadonlyArray<SourceRow>): ReadonlyArray<SourceRow> => {
+  const first = rows[0];
+
+  if (first === undefined || !(LOAD_ID_COLUMN in first)) {
+    return rows;
+  }
+
+  return rows.map((row) =>
+    Object.fromEntries(Object.entries(row).filter(([column]) => column !== LOAD_ID_COLUMN)),
+  );
+};
 
 const pages = (source: string, plan: ReadPlan, context: ResourceContext) =>
   Stream.unwrap(
@@ -120,7 +129,7 @@ const pages = (source: string, plan: ReadPlan, context: ResourceContext) =>
         bound === undefined
           ? Effect.undefined
           : query(pageStatement(dialect, plan, bound, table)).pipe(
-              Effect.flatMap((rows) => pageItems(source, plan, rows.map(withoutLoadId))),
+              Effect.flatMap((rows) => pageItems(source, plan, stripLoadId(rows))),
             ),
       );
     }),
