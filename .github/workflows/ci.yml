@@ -100,7 +100,7 @@ jobs:
           - shard: destinations
             models: filesystem-commit redis-commit mysql-commit
           - shard: core and rest
-            models: rest-token-cache engine-load sql-transaction
+            models: rest-token-cache engine-load sql-transaction postgres-changes
     steps:
       - name: Start job timer
         run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"

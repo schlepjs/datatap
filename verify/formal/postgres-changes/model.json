@@ -1,0 +1,43 @@
+{
+  "module": "PostgresChanges",
+  "invariants": [
+    "NoSilentGap",
+    "QuietSlotMoves",
+    "NoForeignDrop"
+  ],
+  "configs": [
+    {
+      "name": "two runs of the app and a stray first run into another destination, a log of three changes",
+      "constants": {
+        "Runs": "{\"follower\", \"second\", \"stray\"}",
+        "MaxLog": "3"
+      }
+    },
+    {
+      "name": "a run of the app and another database's first run with the same slot name, a log of three changes",
+      "constants": {
+        "Runs": "{\"follower\", \"neighbor\"}",
+        "MaxLog": "3"
+      }
+    }
+  ],
+  "variants": {
+    "baseline": {
+      "description": "Faithful model of snapshot and streaming in packages/postgres/src/changes.ts: a first run creates the slot only when it is missing and never moves it, a later run moves it to the stored cursor and, after a peek that found nothing, to the end of the log read before the peek.",
+      "expected": null
+    },
+    "recreate-slot": {
+      "description": "A first run drops the slot it finds and creates it again, which moves it past a change that another first run's copy missed.",
+      "expected": "NoSilentGap"
+    },
+    "no-quiet-advance": {
+      "description": "A run that peeked nothing for the table leaves the slot where it was, so the slot of a quiet table never moves and Postgres keeps every log file.",
+      "expected": "QuietSlotMoves"
+    },
+    "drop-foreign-slot": {
+      "description": "A first run drops a slot of the same name that belongs to another database.",
+      "expected": "NoForeignDrop",
+      "config": "a run of the app and another database's first run with the same slot name, a log of three changes"
+    }
+  }
+}
