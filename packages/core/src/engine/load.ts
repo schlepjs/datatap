@@ -2,12 +2,12 @@ import { Clock, Effect, Stream } from "effect";
 
 import type { SchemaChange } from "../destination.ts";
 import { DataError, DescribedError, DestinationError, TableTakenOver } from "../errors.ts";
-import { describeCause } from "../failure.ts";
 import type { ResourceResult } from "../outcomes.ts";
 import { positionOf } from "../position.ts";
 import type { Resource } from "../resource.ts";
 import { evolveTable } from "../schema/evolve.ts";
 import type { Evolution } from "../schema/evolve.ts";
+import { memoizedNormalizer } from "../schema/naming.ts";
 import type { StoredState, TableSchema } from "../schema/types.ts";
 import { whenCancelled } from "../abort.ts";
 import { DestinationClient } from "./client.ts";
@@ -17,7 +17,7 @@ import { makeCursorTracker } from "./incremental.ts";
 import type { CursorTracker } from "./incremental.ts";
 import { itemReader } from "./item-reader.ts";
 import type { ItemReader } from "./item-reader.ts";
-import { keyOf, lastOperationPerKey } from "./operations.ts";
+import { countDeleted, markDeleted, splitMergeBatch } from "./operations.ts";
 import { Progress } from "./progress.ts";
 import { applicable, changedUnderneath, reconcile } from "./reconcile.ts";
 import { decodeState, EMPTY_STATE, sameProgress, serializeState } from "./stored.ts";
@@ -79,6 +79,7 @@ export const loadResource = Effect.fn("loadResource")(function* (
 
   const client = yield* DestinationClient;
   const progress = yield* Progress;
+  const normalize = memoizedNormalizer();
   const storedCursor = (current: StoredState) => (context.fullRefresh ? undefined : current.cursor);
   const emptiesTable = resource.write === "replace" || context.fullRefresh;
   let estimatedTotal: number | undefined;
@@ -163,30 +164,6 @@ export const loadResource = Effect.fn("loadResource")(function* (
     }
 
     const remove = transaction.delete;
-
-    const markDeleted = (records: ReadonlyArray<object>) => {
-      const { deleted } = resource;
-
-      return deleted === undefined
-        ? Effect.succeed<ReadonlyArray<boolean>>([])
-        : Effect.try({
-            try: () =>
-              records.map((record) => {
-                const verdict: unknown = deleted(record);
-
-                if (typeof verdict !== "boolean") {
-                  throw new TypeError(`it returned ${String(verdict)}, not a boolean`);
-                }
-
-                return verdict;
-              }),
-            catch: (cause) =>
-              new DataError({
-                resource: resource.name,
-                message: `The deleted function of resource "${resource.name}" failed: ${describeCause(cause)}`,
-              }),
-          });
-    };
 
     const claimTable = Effect.fnUntraced(function* () {
       const stored = yield* decodeState(resource.table, yield* transaction.claim(resource.table));
@@ -298,22 +275,25 @@ export const loadResource = Effect.fn("loadResource")(function* (
         return open;
       }
 
-      const evolution = yield* evolveTable(open.table, resource, records, context.loadId);
-
+      const evolution = yield* evolveTable(
+        open.table,
+        resource,
+        records,
+        context.loadId,
+        normalize,
+      );
       const changes = yield* applyChanges(evolution);
-      const flags = yield* markDeleted(records);
-      const deletedCount = flags.filter(Boolean).length;
+      const flags = yield* markDeleted(resource, records);
+      const deletedCount = countDeleted(flags);
       const liveCount = evolution.rows.length - deletedCount;
 
       if (resource.write === "merge") {
-        const survivors = lastOperationPerKey(
-          evolution.rows.map((row, index) => ({ row, deleted: flags[index] === true })),
+        const { live, gone } = splitMergeBatch(
+          evolution.rows,
+          flags,
           evolution.table,
+          deletedCount,
         );
-        const live = survivors.filter(({ deleted }) => !deleted).map(({ row }) => row);
-        const gone = survivors
-          .filter(({ deleted }) => deleted)
-          .map(({ row }) => keyOf(evolution.table, row));
 
         if (live.length > 0) {
           yield* transaction.upsert(evolution.table, live);
@@ -332,7 +312,8 @@ export const loadResource = Effect.fn("loadResource")(function* (
       written = {
         rowCount: written.rowCount + liveCount,
         deletedCount: written.deletedCount + deletedCount,
-        schemaChanges: [...written.schemaChanges, ...changes],
+        schemaChanges:
+          changes.length === 0 ? written.schemaChanges : [...written.schemaChanges, ...changes],
       };
 
       yield* progress.report({
@@ -395,7 +376,8 @@ export const loadResource = Effect.fn("loadResource")(function* (
         return closed;
       }
 
-      for (const [index, item] of chunk.entries()) {
+      for (let index = 0; index < chunk.length; index += 1) {
+        const item = chunk[index];
         const position = positionOf(item);
 
         if (position === undefined) {

@@ -17,28 +17,52 @@ export interface CursorTracker {
   readonly state: () => StoredCursor | undefined;
 }
 
+type StringCursor =
+  | { readonly kind: "text"; readonly rank: 0; readonly text: string }
+  | { readonly kind: "decimal"; readonly rank: 1; readonly match: RegExpExecArray }
+  | { readonly kind: "timestamp"; readonly rank: 2; readonly micros: bigint };
+
+type ParsedCursor =
+  | { readonly kind: "number"; readonly value: number }
+  | { readonly kind: "string"; readonly value: string; readonly parsed: StringCursor };
+
 interface Boundary {
   readonly value: CursorValue;
+  readonly parsed: ParsedCursor;
   readonly keys: Set<string>;
 }
 
 const KEEP: Admission = { kind: "keep" };
 const SKIP: Admission = { kind: "skip" };
 
-const readPath = (record: DataRecord, path: string) =>
-  path
-    .split(".")
-    .reduce<unknown>(
-      (current, segment) => (Predicate.isObject(current) ? current[segment] : undefined),
-      record,
-    );
+const compilePath = (path: string) => {
+  if (!path.includes(".")) {
+    return (record: DataRecord) => (Predicate.isObject(record) ? record[path] : undefined);
+  }
+
+  const segments = path.split(".");
+
+  return (record: DataRecord) => {
+    let current: unknown = record;
+
+    for (const segment of segments) {
+      if (!Predicate.isObject(current)) {
+        return undefined;
+      }
+
+      current = current[segment];
+    }
+
+    return current;
+  };
+};
 
 const toCursorValue = (value: unknown): CursorValue | undefined => {
-  if (Predicate.isString(value)) {
+  if (typeof value === "string") {
     return value;
   }
 
-  if (Predicate.isNumber(value) && Number.isFinite(value)) {
+  if (typeof value === "number" && Number.isFinite(value)) {
     return value;
   }
 
@@ -83,11 +107,6 @@ const instantMicrosReadingUtc = (value: string) => {
   return parseIsoTimestampMicros(ZONELESS_ISO_DATE_TIME.test(value) ? `${value}Z` : value);
 };
 
-type StringCursor =
-  | { readonly kind: "text"; readonly rank: 0; readonly text: string }
-  | { readonly kind: "decimal"; readonly rank: 1; readonly match: RegExpExecArray }
-  | { readonly kind: "timestamp"; readonly rank: 2; readonly micros: bigint };
-
 const classify = (value: string): StringCursor => {
   const micros = instantMicrosReadingUtc(value);
 
@@ -102,32 +121,46 @@ const classify = (value: string): StringCursor => {
     : { kind: "decimal", rank: 1, match };
 };
 
-const compareStrings = (left: string, right: string): Order => {
-  const leftCursor = classify(left);
-  const rightCursor = classify(right);
+const parseCursor = (value: CursorValue): ParsedCursor =>
+  typeof value === "number"
+    ? { kind: "number", value }
+    : { kind: "string", value, parsed: classify(value) };
 
-  if (leftCursor.kind === "decimal" && rightCursor.kind === "decimal") {
-    return compareDecimals(leftCursor.match, rightCursor.match);
+const compareClassifiedStrings = (left: StringCursor, right: StringCursor): Order => {
+  if (left.kind === "decimal" && right.kind === "decimal") {
+    return compareDecimals(left.match, right.match);
   }
 
-  if (leftCursor.kind === "timestamp" && rightCursor.kind === "timestamp") {
-    return orderOf(leftCursor.micros, rightCursor.micros);
+  if (left.kind === "timestamp" && right.kind === "timestamp") {
+    return orderOf(left.micros, right.micros);
   }
 
-  if (leftCursor.kind === "text" && rightCursor.kind === "text") {
-    return orderOf(leftCursor.text, rightCursor.text);
+  if (left.kind === "text" && right.kind === "text") {
+    return orderOf(left.text, right.text);
   }
 
-  return orderOf(leftCursor.rank, rightCursor.rank);
+  return orderOf(left.rank, right.rank);
+};
+
+const compareParsed = (left: ParsedCursor, right: ParsedCursor): Order | undefined => {
+  if (left.kind === "number" && right.kind === "number") {
+    return orderOf(left.value, right.value);
+  }
+
+  if (left.kind === "string" && right.kind === "string") {
+    return compareClassifiedStrings(left.parsed, right.parsed);
+  }
+
+  return undefined;
 };
 
 export const compare = (left: CursorValue, right: CursorValue): Order | undefined => {
-  if (Predicate.isNumber(left) && Predicate.isNumber(right)) {
+  if (typeof left === "number" && typeof right === "number") {
     return orderOf(left, right);
   }
 
-  if (Predicate.isString(left) && Predicate.isString(right)) {
-    return compareStrings(left, right);
+  if (typeof left === "string" && typeof right === "string") {
+    return compareClassifiedStrings(classify(left), classify(right));
   }
 
   return undefined;
@@ -138,7 +171,7 @@ const boundaryOf = (
   stored: StoredCursor | undefined,
 ): Boundary | undefined =>
   stored?.field === cursor.field
-    ? { value: stored.value, keys: new Set(stored.boundary) }
+    ? { value: stored.value, parsed: parseCursor(stored.value), keys: new Set(stored.boundary) }
     : undefined;
 
 const startingBoundary = (
@@ -154,7 +187,7 @@ const startingBoundary = (
 
   const value = resumed === undefined ? cursor.start : resumed.startedFrom;
 
-  return value === undefined ? undefined : { value, keys: new Set() };
+  return value === undefined ? undefined : { value, parsed: parseCursor(value), keys: new Set() };
 };
 
 export const makeCursorTracker = (
@@ -171,14 +204,18 @@ export const makeCursorTracker = (
     return undefined;
   }
 
+  const readCursor = compilePath(cursor.field);
+  const keyReaders = resource.primaryKey.map(compilePath);
   const start = startingBoundary(cursor, stored, resumed);
   let high =
     boundaryOf(cursor, resumed?.high) ??
-    (start === undefined ? undefined : { value: start.value, keys: new Set(start.keys) });
+    (start === undefined
+      ? undefined
+      : { value: start.value, parsed: start.parsed, keys: new Set(start.keys) });
 
   const keyOf = (record: DataRecord) =>
-    resource.primaryKey.length > 0
-      ? canonicalJson(resource.primaryKey.map((key) => readPath(record, key)))
+    keyReaders.length > 0
+      ? canonicalJson(keyReaders.map((read) => read(record)))
       : fingerprint(record);
 
   const mismatch = (value: CursorValue, other: CursorValue): Admission => ({
@@ -187,7 +224,7 @@ export const makeCursorTracker = (
   });
 
   const admit = (record: DataRecord): Admission => {
-    const value = toCursorValue(readPath(record, cursor.field));
+    const value = toCursorValue(readCursor(record));
 
     if (value === undefined) {
       return {
@@ -196,37 +233,41 @@ export const makeCursorTracker = (
       };
     }
 
+    const parsed = parseCursor(value);
     let key: string | undefined;
-    const recordKey = () => {
-      key ??= keyOf(record);
-
-      return key;
-    };
 
     if (start !== undefined) {
-      const order = compare(value, start.value);
+      const order = compareParsed(parsed, start.parsed);
 
-      if (order !== undefined && (order < 0 || (order === 0 && start.keys.has(recordKey())))) {
+      if (order !== undefined && order < 0) {
         return SKIP;
+      }
+
+      if (order === 0) {
+        key = keyOf(record);
+
+        if (start.keys.has(key)) {
+          return SKIP;
+        }
       }
     }
 
     if (high === undefined) {
-      high = { value, keys: new Set([recordKey()]) };
+      high = { value, parsed, keys: new Set([key ?? keyOf(record)]) };
 
       return KEEP;
     }
 
-    const order = compare(value, high.value);
+    const order = compareParsed(parsed, high.parsed);
 
     if (order === undefined) {
       return mismatch(value, high.value);
     }
 
     if (order > 0) {
-      high = { value, keys: new Set([recordKey()]) };
+      high = { value, parsed, keys: new Set([key ?? keyOf(record)]) };
     } else if (order === 0) {
-      high.keys.add(recordKey());
+      high.keys.add(key ?? keyOf(record));
     }
 
     return KEEP;

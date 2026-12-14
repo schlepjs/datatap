@@ -1,3 +1,4 @@
+const SIMPLE_SNAKE = /^[a-z][a-z\d]*(?:_[a-z\d]+)*$/;
 const ACRONYM_BOUNDARY = /([A-Z]+)([A-Z][a-z])/g;
 const CASE_BOUNDARY = /([a-z\d])([A-Z])/g;
 const INVALID_CHARACTERS = /[^\p{L}\p{M}\p{N}_]+/gu;
@@ -8,6 +9,10 @@ const LEADING_DIGIT = /^\d/;
 const NESTING_SEPARATOR = "__";
 
 export const normalizeIdentifier = (identifier: string) => {
+  if (SIMPLE_SNAKE.test(identifier)) {
+    return identifier;
+  }
+
   const snake = identifier
     .normalize("NFC")
     .replaceAll(ACRONYM_BOUNDARY, "$1_$2")

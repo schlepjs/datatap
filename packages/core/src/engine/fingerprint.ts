@@ -55,11 +55,15 @@ export const fingerprint = (value: unknown) => {
 };
 
 const keyValue = (type: ColumnType, value: Row[string] | undefined) =>
-  type === "timestamp" && Predicate.isString(value) ? toUtcTimestamp(value) : value;
+  type === "timestamp" && typeof value === "string" ? toUtcTimestamp(value) : value;
+
+export const keyColumnsOf = (table: TableSchema) =>
+  table.columns.filter((column) => column.primaryKey);
+
+export const primaryKeyWith = (
+  keyColumns: ReadonlyArray<TableSchema["columns"][number]>,
+  row: Row,
+) => canonicalJson(keyColumns.map(({ name, type }) => keyValue(type, row[name])));
 
 export const primaryKeyOf = (table: TableSchema, row: Row) =>
-  canonicalJson(
-    table.columns
-      .filter((column) => column.primaryKey)
-      .map(({ name, type }) => keyValue(type, row[name])),
-  );
+  primaryKeyWith(keyColumnsOf(table), row);

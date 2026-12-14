@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import type { Row, SchemaChange } from "../destination.ts";
 import { DataError } from "../errors.ts";
 import type { Resource } from "../resource.ts";
-import { flattenFields } from "./fields.ts";
+import { classifyValue, visitRecordFields } from "./fields.ts";
 import type { FieldValue } from "./fields.ts";
 import { memoizedNormalizer, normalizeIdentifier, variantIdentifier } from "./naming.ts";
 import { LOAD_ID_COLUMN, RESERVED_COLUMNS } from "./reserved.ts";
@@ -43,6 +43,7 @@ export const evolveTable = Effect.fnUntraced(function* (
   resource: Resource,
   records: ReadonlyArray<DataRecord>,
   loadId: string,
+  normalize: (identifier: string) => string = memoizedNormalizer(),
 ): Effect.fn.Return<Evolution, DataError> {
   const fail = (message: string) => new DataError({ resource: resource.name, message });
   const keyColumns = new Set(resource.primaryKey.map(normalizeIdentifier));
@@ -69,7 +70,6 @@ export const evolveTable = Effect.fnUntraced(function* (
     );
   }
 
-  const normalize = memoizedNormalizer();
   const columns = new Map((current?.columns ?? [LOAD_ID]).map((column) => [column.name, column]));
   const added: Array<ColumnSchema> = [];
   const rows: Array<Row> = [];
@@ -84,45 +84,47 @@ export const evolveTable = Effect.fnUntraced(function* (
     }
   };
 
+  let failureMessage: string | undefined;
+
   for (const record of records) {
     const row: RowDraft = { [LOAD_ID_COLUMN]: loadId };
 
     sources.clear();
 
-    for (const { column: name, source, field } of flattenFields(
-      Object.entries(record),
-      normalize,
-    )) {
+    const ok = visitRecordFields(record, normalize, (name, source, raw) => {
       const claimant = sources.get(name);
 
       if (RESERVED_COLUMNS.has(name)) {
-        return yield* fail(
-          `Field "${source}" maps to column "${name}", which datatap reserves for its own use. Rename it in the resource's load function.`,
-        );
+        failureMessage = `Field "${source}" maps to column "${name}", which datatap reserves for its own use. Rename it in the resource's load function.`;
+
+        return false;
       }
 
       if (claimant !== undefined) {
-        return yield* fail(
-          `Fields "${claimant}" and "${source}" both map to column "${name}". Rename one of them in the resource's load function.`,
-        );
+        failureMessage = `Fields "${claimant}" and "${source}" both map to column "${name}". Rename one of them in the resource's load function.`;
+
+        return false;
       }
 
       sources.set(name, source);
 
+      const existing = columns.get(name);
+      const field = classifyValue(raw, existing?.type === "text");
+
       if (field.kind === "unsupported") {
-        return yield* fail(`Field "${name}" holds ${field.description}.`);
+        failureMessage = `Field "${name}" holds ${field.description}.`;
+
+        return false;
       }
 
       if (field.kind === "value") {
-        const existing = columns.get(name);
-
         if (existing === undefined || fits(field.type, existing.type)) {
           ensureColumn(name, field.type);
           row[name] = field.value;
         } else if (existing.primaryKey) {
-          return yield* fail(
-            `Primary key column "${name}" holds ${existing.type} values, but a record has a ${field.type} value.`,
-          );
+          failureMessage = `Primary key column "${name}" holds ${existing.type} values, but a record has a ${field.type} value.`;
+
+          return false;
         } else {
           const variant = variantIdentifier(name, field.type);
 
@@ -130,6 +132,12 @@ export const evolveTable = Effect.fnUntraced(function* (
           row[variant] = field.value;
         }
       }
+
+      return true;
+    });
+
+    if (!ok) {
+      return yield* fail(failureMessage ?? "");
     }
 
     for (const key of keyColumns) {

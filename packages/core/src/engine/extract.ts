@@ -66,7 +66,12 @@ export const admitBatch = Effect.fnUntraced(function* (
       });
     }
 
-    const admission = tracker?.admit(item) ?? { kind: "keep" };
+    if (tracker === undefined) {
+      admitted.push(item);
+      continue;
+    }
+
+    const admission = tracker.admit(item);
 
     if (admission.kind === "invalid") {
       return yield* new DataError({ resource: resource.name, message: admission.message });
