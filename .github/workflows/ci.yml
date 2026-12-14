@@ -16,7 +16,7 @@ concurrency:
 jobs:
   plan:
     name: Plan affected scope
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       full: ${{ steps.select.outputs.full }}
@@ -36,7 +36,7 @@ jobs:
       run_verify_clickhouse: ${{ steps.select.outputs.run_verify_clickhouse }}
       run_verify_redis: ${{ steps.select.outputs.run_verify_redis }}
     steps:
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           filter: blob:none
           fetch-depth: 0
@@ -51,12 +51,12 @@ jobs:
 
   check:
     name: Check (format, lint, types, dead code)
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Start job timer
         run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           filter: blob:none
           fetch-depth: 0
@@ -89,24 +89,27 @@ jobs:
     name: Formal (${{ matrix.shard }})
     needs: plan
     if: needs.plan.outputs.run_formal == 'true'
-    runs-on: blacksmith-4vcpu-ubuntu-2604
-    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
         include:
           - shard: clickhouse
             models: clickhouse-commit
-          - shard: other protocols
-            models: filesystem-commit redis-commit mysql-commit rest-token-cache engine-load sql-transaction
+          - shard: destinations
+            models: filesystem-commit redis-commit mysql-commit
+          - shard: core and rest
+            models: rest-token-cache engine-load sql-transaction
     steps:
       - name: Start job timer
         run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           filter: blob:none
           fetch-depth: 0
-      - uses: ./.github/actions/setup-repo
+      - id: setup
+        uses: ./.github/actions/setup-repo
       - name: Check models
         env:
           MODELS: ${{ matrix.models }}
@@ -114,13 +117,13 @@ jobs:
       - uses: ./.github/actions/check-budget
         with:
           label: Formal (${{ matrix.shard }})
-          max-seconds: "200"
+          max-seconds: ${{ steps.setup.outputs.cache-hit == 'true' && '300' || '360' }}
 
   test-core:
     name: Test core & rest (Node ${{ matrix.node }})
     needs: plan
     if: needs.plan.outputs.run_test_core == 'true'
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
       fail-fast: false
@@ -129,7 +132,7 @@ jobs:
     steps:
       - name: Start job timer
         run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           filter: blob:none
           fetch-depth: 0
@@ -156,7 +159,7 @@ jobs:
     name: Test SQL destinations (Node ${{ matrix.node }})
     needs: plan
     if: needs.plan.outputs.run_test_sql == 'true'
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
       fail-fast: false
@@ -205,19 +208,20 @@ jobs:
     steps:
       - name: Start job timer
         run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           filter: blob:none
           fetch-depth: 0
-      - uses: ./.github/actions/setup-repo
+      - id: setup
+        uses: ./.github/actions/setup-repo
         with:
           node-version: ${{ matrix.node }}
-      - name: Run test shard (budget 60s on Node 26)
+      - name: Run test shard (budget 90s)
         run: |
           t0="$(date +%s)"
           vp test ${{ needs.plan.outputs.test_sql_args }}
           elapsed=$(( $(date +%s) - t0 ))
-          budget="${{ matrix.node == '26' && '60' || '90' }}"
+          budget="90"
           echo "test-sql (Node ${{ matrix.node }}): ${elapsed}s (budget: ${budget}s)"
           if [ "$elapsed" -gt "$budget" ]; then
             echo "::error::test-sql exceeded ${budget}s budget (took ${elapsed}s)"
@@ -226,13 +230,13 @@ jobs:
       - uses: ./.github/actions/check-budget
         with:
           label: Test SQL destinations (Node ${{ matrix.node }})
-          max-seconds: ${{ matrix.node == '26' && '120' || '150' }}
+          max-seconds: ${{ steps.setup.outputs.cache-hit == 'true' && '150' || '180' }}
 
   test-filesystem:
     name: Test filesystem and Redis (Node ${{ matrix.node }})
     needs: plan
     if: needs.plan.outputs.run_test_fs == 'true'
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
       fail-fast: false
@@ -258,7 +262,7 @@ jobs:
     steps:
       - name: Start job timer
         run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           filter: blob:none
           fetch-depth: 0
@@ -285,12 +289,12 @@ jobs:
     name: Build packages (publint, attw)
     needs: plan
     if: needs.plan.outputs.run_build == 'true'
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Start job timer
         run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           filter: blob:none
           fetch-depth: 0
@@ -306,7 +310,7 @@ jobs:
     name: Verify (${{ matrix.target }})
     needs: plan
     if: needs.plan.outputs.verify_targets != '[]'
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
       fail-fast: false
@@ -315,22 +319,23 @@ jobs:
     steps:
       - name: Start job timer
         run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           filter: blob:none
           fetch-depth: 0
-      - uses: ./.github/actions/setup-repo
+      - id: setup
+        uses: ./.github/actions/setup-repo
       - run: vp run verify:all -- ${{ matrix.args }}
       - uses: ./.github/actions/check-budget
         with:
           label: Verify (${{ matrix.target }})
-          max-seconds: "120"
+          max-seconds: ${{ steps.setup.outputs.cache-hit == 'true' && '180' || '240' }}
 
   verify-postgres:
     name: Verify (postgres)
     needs: plan
     if: needs.plan.outputs.run_verify_postgres == 'true'
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
       postgres:
@@ -349,22 +354,23 @@ jobs:
     steps:
       - name: Start job timer
         run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           filter: blob:none
           fetch-depth: 0
-      - uses: ./.github/actions/setup-repo
+      - id: setup
+        uses: ./.github/actions/setup-repo
       - run: vp run verify:all -- --destination postgres
       - uses: ./.github/actions/check-budget
         with:
           label: Verify (postgres)
-          max-seconds: "120"
+          max-seconds: ${{ steps.setup.outputs.cache-hit == 'true' && '180' || '240' }}
 
   verify-mysql:
     name: Verify (mysql)
     needs: plan
     if: needs.plan.outputs.run_verify_mysql == 'true'
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
       mysql:
@@ -384,22 +390,23 @@ jobs:
     steps:
       - name: Start job timer
         run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           filter: blob:none
           fetch-depth: 0
-      - uses: ./.github/actions/setup-repo
+      - id: setup
+        uses: ./.github/actions/setup-repo
       - run: vp run verify:all -- --destination mysql
       - uses: ./.github/actions/check-budget
         with:
           label: Verify (mysql)
-          max-seconds: "120"
+          max-seconds: ${{ steps.setup.outputs.cache-hit == 'true' && '180' || '240' }}
 
   verify-s3:
     name: Verify (s3)
     needs: plan
     if: needs.plan.outputs.run_verify_s3 == 'true'
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
       floci:
@@ -411,42 +418,44 @@ jobs:
     steps:
       - name: Start job timer
         run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           filter: blob:none
           fetch-depth: 0
-      - uses: ./.github/actions/setup-repo
+      - id: setup
+        uses: ./.github/actions/setup-repo
       - run: vp run verify:all -- --destination s3
       - uses: ./.github/actions/check-budget
         with:
           label: Verify (s3)
-          max-seconds: "120"
+          max-seconds: ${{ steps.setup.outputs.cache-hit == 'true' && '180' || '240' }}
 
   verify-runtimes:
     name: Verify runtimes (Node, Workers)
     needs: plan
     if: needs.plan.outputs.run_build == 'true'
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Start job timer
         run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           filter: blob:none
           fetch-depth: 0
-      - uses: ./.github/actions/setup-repo
+      - id: setup
+        uses: ./.github/actions/setup-repo
       - run: vp run verify:packed
       - uses: ./.github/actions/check-budget
         with:
           label: Verify runtimes (Node, Workers)
-          max-seconds: "120"
+          max-seconds: ${{ steps.setup.outputs.cache-hit == 'true' && '150' || '180' }}
 
   verify-clickhouse:
     name: Verify (clickhouse)
     needs: plan
     if: needs.plan.outputs.run_verify_clickhouse == 'true'
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
       clickhouse:
@@ -466,22 +475,23 @@ jobs:
     steps:
       - name: Start job timer
         run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           filter: blob:none
           fetch-depth: 0
-      - uses: ./.github/actions/setup-repo
+      - id: setup
+        uses: ./.github/actions/setup-repo
       - run: vp run verify:all -- --destination clickhouse
       - uses: ./.github/actions/check-budget
         with:
           label: Verify (clickhouse)
-          max-seconds: "120"
+          max-seconds: ${{ steps.setup.outputs.cache-hit == 'true' && '240' || '300' }}
 
   verify-redis:
     name: Verify (redis)
     needs: plan
     if: needs.plan.outputs.run_verify_redis == 'true'
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
       redis:
@@ -498,16 +508,17 @@ jobs:
     steps:
       - name: Start job timer
         run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           filter: blob:none
           fetch-depth: 0
-      - uses: ./.github/actions/setup-repo
+      - id: setup
+        uses: ./.github/actions/setup-repo
       - run: vp run verify:all -- --destination redis
       - uses: ./.github/actions/check-budget
         with:
           label: Verify (redis)
-          max-seconds: "120"
+          max-seconds: ${{ steps.setup.outputs.cache-hit == 'true' && '180' || '240' }}
 
   ci:
     name: CI gate
@@ -527,7 +538,7 @@ jobs:
       - verify-runtimes
       - verify-clickhouse
       - verify-redis
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - name: Verify all required jobs succeeded or were legitimately skipped
