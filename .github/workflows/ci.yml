@@ -16,7 +16,7 @@ concurrency:
 jobs:
   plan:
     name: Plan affected scope
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       full: ${{ steps.select.outputs.full }}
@@ -36,7 +36,7 @@ jobs:
       run_verify_clickhouse: ${{ steps.select.outputs.run_verify_clickhouse }}
       run_verify_redis: ${{ steps.select.outputs.run_verify_redis }}
     steps:
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           filter: blob:none
           fetch-depth: 0
@@ -51,12 +51,12 @@ jobs:
 
   check:
     name: Check (format, lint, types, dead code)
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Start job timer
         run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           filter: blob:none
           fetch-depth: 0
@@ -89,7 +89,7 @@ jobs:
     name: Formal (${{ matrix.shard }})
     needs: plan
     if: needs.plan.outputs.run_formal == 'true'
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     strategy:
       fail-fast: false
@@ -102,7 +102,7 @@ jobs:
     steps:
       - name: Start job timer
         run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           filter: blob:none
           fetch-depth: 0
@@ -120,7 +120,7 @@ jobs:
     name: Test core & rest (Node ${{ matrix.node }})
     needs: plan
     if: needs.plan.outputs.run_test_core == 'true'
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
       fail-fast: false
@@ -129,7 +129,7 @@ jobs:
     steps:
       - name: Start job timer
         run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           filter: blob:none
           fetch-depth: 0
@@ -156,7 +156,7 @@ jobs:
     name: Test SQL destinations (Node ${{ matrix.node }})
     needs: plan
     if: needs.plan.outputs.run_test_sql == 'true'
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
       fail-fast: false
@@ -205,7 +205,7 @@ jobs:
     steps:
       - name: Start job timer
         run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           filter: blob:none
           fetch-depth: 0
@@ -232,7 +232,7 @@ jobs:
     name: Test filesystem and Redis (Node ${{ matrix.node }})
     needs: plan
     if: needs.plan.outputs.run_test_fs == 'true'
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
       fail-fast: false
@@ -258,7 +258,7 @@ jobs:
     steps:
       - name: Start job timer
         run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           filter: blob:none
           fetch-depth: 0
@@ -285,12 +285,12 @@ jobs:
     name: Build packages (publint, attw)
     needs: plan
     if: needs.plan.outputs.run_build == 'true'
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Start job timer
         run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           filter: blob:none
           fetch-depth: 0
@@ -306,7 +306,7 @@ jobs:
     name: Verify (${{ matrix.target }})
     needs: plan
     if: needs.plan.outputs.verify_targets != '[]'
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
       fail-fast: false
@@ -315,7 +315,7 @@ jobs:
     steps:
       - name: Start job timer
         run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           filter: blob:none
           fetch-depth: 0
@@ -330,7 +330,7 @@ jobs:
     name: Verify (postgres)
     needs: plan
     if: needs.plan.outputs.run_verify_postgres == 'true'
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
       postgres:
@@ -349,7 +349,7 @@ jobs:
     steps:
       - name: Start job timer
         run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           filter: blob:none
           fetch-depth: 0
@@ -364,7 +364,7 @@ jobs:
     name: Verify (mysql)
     needs: plan
     if: needs.plan.outputs.run_verify_mysql == 'true'
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
       mysql:
@@ -384,7 +384,7 @@ jobs:
     steps:
       - name: Start job timer
         run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           filter: blob:none
           fetch-depth: 0
@@ -399,7 +399,7 @@ jobs:
     name: Verify (s3)
     needs: plan
     if: needs.plan.outputs.run_verify_s3 == 'true'
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
       floci:
@@ -411,7 +411,7 @@ jobs:
     steps:
       - name: Start job timer
         run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           filter: blob:none
           fetch-depth: 0
@@ -426,12 +426,12 @@ jobs:
     name: Verify runtimes (Node, Workers)
     needs: plan
     if: needs.plan.outputs.run_build == 'true'
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Start job timer
         run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           filter: blob:none
           fetch-depth: 0
@@ -446,7 +446,7 @@ jobs:
     name: Verify (clickhouse)
     needs: plan
     if: needs.plan.outputs.run_verify_clickhouse == 'true'
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
       clickhouse:
@@ -466,7 +466,7 @@ jobs:
     steps:
       - name: Start job timer
         run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           filter: blob:none
           fetch-depth: 0
@@ -481,7 +481,7 @@ jobs:
     name: Verify (redis)
     needs: plan
     if: needs.plan.outputs.run_verify_redis == 'true'
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
       redis:
@@ -498,7 +498,7 @@ jobs:
     steps:
       - name: Start job timer
         run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           filter: blob:none
           fetch-depth: 0
@@ -527,7 +527,7 @@ jobs:
       - verify-runtimes
       - verify-clickhouse
       - verify-redis
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - name: Verify all required jobs succeeded or were legitimately skipped
