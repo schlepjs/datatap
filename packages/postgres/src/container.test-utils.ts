@@ -14,7 +14,9 @@ export const setup = async (project: TestProject) => {
     return async () => {};
   }
 
-  const container = await new PostgreSqlContainer("postgres:17-alpine").start();
+  const container = await new PostgreSqlContainer("postgres:17-alpine")
+    .withCommand(["postgres", "-c", "wal_level=logical"])
+    .start();
 
   project.provide("databaseUrl", container.getConnectionUri());
 

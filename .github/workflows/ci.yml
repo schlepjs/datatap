@@ -212,6 +212,7 @@ jobs:
         with:
           filter: blob:none
           fetch-depth: 0
+      - uses: ./.github/actions/postgres-logical
       - id: setup
         uses: ./.github/actions/setup-repo
         with:
@@ -358,6 +359,7 @@ jobs:
         with:
           filter: blob:none
           fetch-depth: 0
+      - uses: ./.github/actions/postgres-logical
       - id: setup
         uses: ./.github/actions/setup-repo
       - run: vp run verify:all -- --destination postgres
