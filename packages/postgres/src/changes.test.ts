@@ -213,6 +213,115 @@ describe("postgresSource changes", () => {
     ).toBe(true);
   });
 
+  it("advances the slot of a quiet table past the changes of a table outside the publication", async () => {
+    const shop = await fixture("CREATE TABLE {schema}.outside (id bigint PRIMARY KEY)");
+    const tap = datatap({ destination: memory() });
+
+    await tap.run(shop.changes());
+    await shop.exec("INSERT INTO {schema}.outside SELECT generate_series(1, 20)");
+
+    const written = await pool.query<{ readonly lsn: string }>(
+      "SELECT pg_current_wal_flush_lsn()::text AS lsn",
+    );
+
+    await tap.run(shop.changes());
+
+    expect(
+      (
+        await pool.query<{ readonly caughtUp: boolean }>(
+          'SELECT $1::pg_lsn >= $2::pg_lsn AS "caughtUp"',
+          [await shop.flushed(), written.rows[0]?.lsn],
+        )
+      ).rows[0]?.caughtUp,
+    ).toBe(true);
+  });
+
+  it("keeps a change made while two first runs overlap", async () => {
+    const shop = await fixture();
+    const destination = memory();
+    const tap = datatap({ destination });
+    const resource = shop.changes({ pageSize: 1 });
+    const firstPage = Promise.withResolvers<undefined>();
+    const secondRun = Promise.withResolvers<undefined>();
+    const paused: Resource = {
+      ...resource,
+      async *load(context) {
+        for await (const page of resource.load(context)) {
+          yield page;
+
+          firstPage.resolve(undefined);
+
+          await secondRun.promise;
+        }
+      },
+    };
+    const first = tap.run(paused);
+
+    await firstPage.promise;
+    await shop.exec("UPDATE {schema}.orders SET status = 'paid' WHERE id = 1");
+    await datatap({ destination: memory() }).run(shop.changes());
+    secondRun.resolve(undefined);
+    await first;
+    await tap.run(resource);
+    await tap.run(resource);
+
+    expect(idsAndStatus(destination)).toStrictEqual([
+      [1, "paid"],
+      [2, "new"],
+      [3, "new"],
+    ]);
+  });
+
+  it("keeps a change made before a full refresh that fails", async () => {
+    const shop = await fixture();
+    const destination = memory();
+    const tap = datatap({ destination });
+    const resource = shop.changes();
+    const crashing: Resource = {
+      ...resource,
+      async *load(context) {
+        for await (const page of resource.load(context)) {
+          if (Array.isArray(page)) {
+            throw new Error("The source crashed.");
+          }
+
+          yield page;
+        }
+      },
+    };
+
+    await tap.run(resource);
+    await shop.exec("UPDATE {schema}.orders SET status = 'paid' WHERE id = 1");
+    await tap.run(crashing, { fullRefresh: true }).catch(() => undefined);
+    await tap.run(resource);
+
+    expect(idsAndStatus(destination)).toStrictEqual([
+      [1, "paid"],
+      [2, "new"],
+      [3, "new"],
+    ]);
+  });
+
+  it("fails a slot of another database and leaves it in place", async () => {
+    const shop = await fixture();
+    const slot = `theirs_${shop.slot}`;
+
+    await admin.query("SELECT pg_create_logical_replication_slot($1, 'pgoutput')", [slot]);
+    cleanups.push(() => admin.query("SELECT pg_drop_replication_slot($1)", [slot]));
+
+    const error = await runErrorOf(datatap({ destination: memory() }).run(shop.changes({ slot })));
+    const kept = await admin.query(
+      "SELECT database = current_database() AS kept FROM pg_replication_slots WHERE slot_name = $1",
+      [slot],
+    );
+
+    expect([error.kind, error.hint, kept.rows]).toStrictEqual([
+      "data",
+      expect.stringContaining("Pass slot"),
+      [{ kept: true }],
+    ]);
+  });
+
   it("fails a TRUNCATE with a hint to refresh", async () => {
     const shop = await fixture();
     const tap = datatap({ destination: memory() });
@@ -228,7 +337,7 @@ describe("postgresSource changes", () => {
     ]);
   });
 
-  it("recreates the slot and loads the table again on a full refresh", async () => {
+  it("loads the table again on a full refresh and skips the TRUNCATE on the slot it keeps", async () => {
     const shop = await fixture();
     const destination = memory();
     const tap = datatap({ destination });
@@ -244,6 +353,28 @@ describe("postgresSource changes", () => {
     await tap.run(shop.changes());
 
     expect(idsAndStatus(destination)).toStrictEqual([]);
+  });
+
+  it("leaves no temporary slot on a pool that the caller keeps open", async () => {
+    const shop = await fixture();
+    const changes = postgresSource({ pool, schema: shop.schema }).changes("orders", {
+      primaryKey: "id",
+      publication: shop.publication,
+      slot: shop.slot,
+    });
+    const tap = datatap({ destination: memory() });
+
+    await tap.run(changes);
+    await tap.run(changes, { fullRefresh: true });
+    await tap.run(changes, { fullRefresh: true });
+
+    expect(
+      (
+        await pool.query(
+          "SELECT slot_name FROM pg_replication_slots WHERE temporary AND database = current_database()",
+        )
+      ).rows,
+    ).toStrictEqual([]);
   });
 
   it("fails a missing publication with a hint to create it, before and after the snapshot", async () => {
@@ -311,6 +442,7 @@ describe("postgresSource changes", () => {
 
     const created = await shop.flushed();
 
+    await shop.exec("UPDATE {schema}.orders SET status = 'paid' WHERE id = 1");
     await shop.exec("INSERT INTO {schema}.orders VALUES (4, 'new', 4)");
     await datatap({ destination, batchSize: 1 }).run(resource);
 
@@ -319,11 +451,66 @@ describe("postgresSource changes", () => {
     await datatap({ destination, batchSize: 1 }).run(resource);
 
     expect(idsAndStatus(destination)).toStrictEqual([
-      [1, "new"],
+      [1, "paid"],
       [2, "new"],
       [3, "new"],
       [4, "new"],
     ]);
+    expect(
+      destination.rows("orders").filter((row) => !/^\d+\.\d{12}$/.test(String(row["_lsn"]))),
+    ).toStrictEqual([]);
+  });
+
+  it("fails a snapshot that resumes after its slot was dropped", async () => {
+    const shop = await fixture();
+    const destination = memory();
+    const resource = shop.changes({ pageSize: 1 });
+    const crashing: Resource = {
+      ...resource,
+      async *load(context) {
+        let yielded = 0;
+
+        for await (const page of resource.load(context)) {
+          if (yielded === 2) {
+            throw new Error("The source crashed.");
+          }
+
+          yielded += 1;
+
+          yield page;
+        }
+      },
+    };
+
+    await datatap({ destination, batchSize: 1 })
+      .run(crashing)
+      .catch(() => undefined);
+    await pool.query("SELECT pg_drop_replication_slot($1)", [shop.slot]);
+
+    const error = await runErrorOf(datatap({ destination, batchSize: 1 }).run(resource));
+
+    expect([error.kind, error.hint, error.message]).toStrictEqual([
+      "data",
+      expect.stringContaining("fullRefresh: true"),
+      expect.stringContaining("does not exist in this database"),
+    ]);
+  });
+
+  it("reads a change behind a backlog of another table that fills maxChanges exactly", async () => {
+    const shop = await fixture();
+    const destination = memory();
+    const tap = datatap({ destination });
+
+    await tap.run(shop.changes());
+    await shop.exec("INSERT INTO {schema}.busy VALUES (1)");
+    await shop.exec("INSERT INTO {schema}.busy VALUES (2)");
+    await shop.exec("INSERT INTO {schema}.orders VALUES (4, 'late', 4)");
+    await tap.run(shop.changes({ maxChanges: 4 }));
+    await tap.run(shop.changes({ maxChanges: 4 }));
+    await tap.run(shop.changes({ maxChanges: 4 }));
+    await tap.run(shop.changes({ maxChanges: 4 }));
+
+    expect(idsAndStatus(destination)).toContainEqual([4, "late"]);
   });
 
   it("takes several runs for a backlog larger than maxChanges", async () => {
