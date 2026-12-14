@@ -38,7 +38,7 @@ const MISSING_OBJECT: FailureClassification = {
 
 const NOT_LOGICAL: FailureClassification = {
   kind: "data",
-  hint: "Postgres refused logical decoding. Set wal_level = logical in postgresql.conf, restart Postgres, and run again.",
+  hint: "Postgres refused the replication slot. If wal_level is not logical, set wal_level = logical in postgresql.conf, restart Postgres, and run again. If Postgres says the slot can no longer be read, it removed the log the slot needs: drop the slot with SELECT pg_drop_replication_slot(slot_name), then run with fullRefresh: true.",
 };
 
 const NO_FREE_SLOT: FailureClassification = {

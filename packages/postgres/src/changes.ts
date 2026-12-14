@@ -103,24 +103,52 @@ export const changesResource = (
       }),
     );
 
-  const flushedLsn = Effect.fnUntraced(function* ({ run }: Client) {
-    const found = yield* run<{ readonly lsn: string }>(
-      "SELECT confirmed_flush_lsn::text AS lsn FROM pg_replication_slots WHERE slot_name = $1 AND slot_type = 'logical'",
-      [slot],
-    );
-    const flushed = parseLsn(found.rows[0]?.lsn ?? "");
-
+  const lsnOf = Effect.fnUntraced(function* (rows: ReadonlyArray<{ readonly lsn: string }>) {
     return (
-      flushed ??
+      parseLsn(rows[0]?.lsn ?? "") ??
       (yield* dataFault({
-        message: `The replication slot "${slot}" does not exist, so the changes since the last run are gone.`,
+        message: `The replication slot "${slot}" does not exist in this database, so the changes since the last run are gone.`,
         hint: "Run with fullRefresh: true to load the table again and create the slot.",
       }))
     );
   });
 
+  const flushedLsn = Effect.fnUntraced(function* ({ run }: Client) {
+    const found = yield* run<{ readonly lsn: string }>(
+      "SELECT confirmed_flush_lsn::text AS lsn FROM pg_replication_slots WHERE slot_name = $1 AND slot_type = 'logical' AND database = current_database()",
+      [slot],
+    );
+
+    return yield* lsnOf(found.rows);
+  });
+
+  const copyPosition = Effect.fnUntraced(function* ({ run }: Client) {
+    const found = yield* run<{ readonly mine: boolean; readonly database: string }>(
+      "SELECT database = current_database() AS mine, database FROM pg_replication_slots WHERE slot_name = $1",
+      [slot],
+    );
+    const existing = found.rows[0];
+
+    if (existing?.mine === false) {
+      return yield* dataFault({
+        message: `The replication slot "${slot}" belongs to the database "${existing.database}".`,
+        hint: "Slot names are shared by every database of the server. Pass slot with a name that no other database uses.",
+      });
+    }
+
+    const made = yield* run<{ readonly lsn: string }>(
+      "SELECT made.lsn::text AS lsn, CASE WHEN $2 THEN pg_drop_replication_slot(made.slot_name::text)::text END AS dropped FROM pg_create_logical_replication_slot(CASE WHEN $2 THEN 'datatap_tmp_' || pg_backend_pid() ELSE $1 END, 'pgoutput', $2) AS made",
+      [slot, existing !== undefined],
+    );
+
+    return yield* lsnOf(made.rows);
+  });
+
   const advance = ({ run }: Client, lsn: bigint) =>
-    run("SELECT pg_replication_slot_advance($1, $2::pg_lsn)", [slot, formatLsn(lsn)]);
+    run(
+      "SELECT pg_replication_slot_advance(slot_name::text, GREATEST($2::pg_lsn, confirmed_flush_lsn)) FROM pg_replication_slots WHERE slot_name = $1 AND database = current_database()",
+      [slot, formatLsn(lsn)],
+    );
 
   const snapshot = (context: ResourceContext) =>
     withClient(
@@ -136,15 +164,7 @@ export const changesResource = (
           });
         }
 
-        if (context.resumeFrom === undefined) {
-          yield* client.run(
-            "SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name = $1",
-            [slot],
-          );
-          yield* client.run("SELECT pg_create_logical_replication_slot($1, 'pgoutput')", [slot]);
-        }
-
-        return yield* flushedLsn(client);
+        return yield* context.resumeFrom === undefined ? copyPosition(client) : flushedLsn(client);
       }),
     ).pipe(
       Effect.map((lsn) => {
@@ -172,10 +192,13 @@ export const changesResource = (
           });
         }
 
-        if (cursor > (yield* flushedLsn(client))) {
-          yield* advance(client, cursor);
-        }
+        yield* advance(client, cursor);
 
+        const end = yield* lsnOf(
+          (yield* client.run<{ readonly lsn: string }>(
+            "SELECT (CASE WHEN pg_is_in_recovery() THEN pg_last_wal_replay_lsn() ELSE pg_current_wal_flush_lsn() END)::text AS lsn",
+          )).rows,
+        );
         const peeked = yield* client.run<{ readonly data: Uint8Array }>(
           "SELECT data FROM pg_logical_slot_peek_binary_changes($1, NULL, $2::int, 'proto_version', '1', 'publication_names', $3)",
           [slot, maxChanges, changes.publication],
@@ -191,8 +214,11 @@ export const changesResource = (
           return yield* dataFault(folded);
         }
 
-        if (folded.records.length === 0 && folded.lastCommit !== undefined) {
-          yield* advance(client, folded.lastCommit);
+        if (folded.records.length === 0) {
+          yield* advance(
+            client,
+            peeked.rows.length < maxChanges ? end : (folded.lastCommit ?? cursor),
+          );
         }
 
         for (const record of folded.deletes) {
