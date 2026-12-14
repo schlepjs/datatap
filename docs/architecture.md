@@ -184,6 +184,26 @@ A database package supplies a `SqlDriver` as a Layer, a `SqlDialect` and a class
 
 We considered one statement per load, read through a cursor of the driver (`iterate` in `node:sqlite`, `DECLARE CURSOR` on Postgres, chunked results on DuckDB). It reads a table without a key in bounded memory and under one snapshot. It also needs a cursor lifecycle per driver, keeps a read transaction open on the source for the whole load, and still needs the keyset bound to resume, so a load would have two ways to continue.
 
+### Postgres changes ride the merge and delete path
+
+`postgresSource(...).changes()` follows a table through logical decoding and needs no engine change. It is a `merge` resource with a `deleted` predicate and a cursor, which the engine already supports.
+
+- **Protocol of one `load`.** `context.lastValue === undefined` means the snapshot never finished. Then, without `resumeFrom`, the load drops the slot if it exists and creates it, reads the slot's `confirmed_flush_lsn` as L0, and streams the table through the keyset reader of `table()`. Each row gets `_lsn = "<L0>.<12-digit sequence>"`. Changes committed after L0 are replayed by the next run, and `merge` makes the replay safe. With `resumeFrom`, the slot stays and the load continues the same query.
+- **Streaming phase.** With a stored cursor, the load takes the integer part E of the cursor and advances the slot to E when E is past the slot's position (Postgres fails an advance that moves backward), then calls `pg_logical_slot_peek_binary_changes` with `maxChanges`. The limit is checked at commit boundaries, so a peek ends on a whole transaction. A peek never consumes, so a failed destination commit loses nothing. When the peek holds transactions but no change for this table, the load advances the slot to the last commit, so a quiet table does not pin the log that busy tables of the same publication write.
+- **The record.** `pgoutput.ts` decodes protocol version 1 messages into a tagged union and returns a `malformed` message instead of throwing. `fold.ts` turns the messages of whole transactions into records: an insert or update is the new row, a delete is a record of the key columns, and an update that changes the key emits a delete of the old key first. Each record gets `_lsn = "<commit end LSN>.<sequence in the transaction>"`. The engine compares canonical decimal strings as exact numbers, so `_lsn` is unique and grows with every record, and the stored boundary holds one key. The resource's `deleted` predicate is a `WeakSet` of the delete records, which the engine passes back unchanged from `load`, so the user's table gets no marker column.
+- **One slot per table.** Each resource owns one slot and one cursor, so running a subset of tables is safe. The cost is one slot per table.
+- **Failures.** A TRUNCATE of the table, a missing publication or slot, an unchanged column without an old row, and a key that the log does not carry fail the run as `data` errors with hints. `42704`, `55000`, `53400` and `55006` are classified in `failures.ts`.
+
+| Rejected alternative                                            | Why                                                                                                              |
+| --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| One shared slot with an LSN per table                           | The slot position is the minimum over all tables, which no resource can know, so running a subset becomes unsafe |
+| A checkpoint position that carries the LSN, with no cursor      | A position is cleared when a resource completes, and nothing durable would say that the snapshot finished        |
+| Every row of a transaction carries the commit LSN as its cursor | The stored boundary would hold every key of the snapshot or of a large transaction                               |
+| `pg_logical_slot_get_changes`                                   | It consumes, so a failed destination commit loses the changes                                                    |
+| A `_deleted` marker field                                       | It adds an always-null column to the user's table                                                                |
+
+Not done: a TLA+ model of this protocol, a slot shared by several tables, a `changes()` that discovers tables from the publication, and MySQL binlog.
+
 ### The REST source describes an API instead of coding it
 
 `@datatap/rest` turns a description of an API into resources. `rest({ baseUrl, auth, paginate, ... })` builds one client, and its `resource(name, options)` returns a resource that names an endpoint. The client handles everything around it:
