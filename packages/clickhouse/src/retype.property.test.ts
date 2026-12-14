@@ -101,7 +101,10 @@ describe("a ClickHouse column retyped by someone else during a run", () => {
             expect(outcome).toStrictEqual(
               moment === "before-observe"
                 ? "rolled back"
-                : expect.objectContaining({ _tag: "CommitNotApplied" }),
+                : expect.objectContaining({
+                    _tag: "CommitNotApplied",
+                    hint: expect.stringContaining("put the columns back"),
+                  }),
             );
             await connection.close();
 
