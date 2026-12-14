@@ -1,7 +1,8 @@
-import { attemptPromise, DriverError } from "@datatap/core/internal";
+import type { DriverError } from "@datatap/core/internal";
+import { attemptPromise } from "@datatap/core/internal";
 import { ClickHouseLogLevel, createClient } from "@clickhouse/client";
 import type { ClickHouseClient } from "@clickhouse/client";
-import { Context, Effect, Layer, Schema } from "effect";
+import { Context, Effect, Layer } from "effect";
 
 import type { EncodedRow } from "./values.ts";
 
@@ -77,10 +78,3 @@ export class ClickhouseClient extends Context.Service<
 }
 
 export type Client = ClickhouseClient["Service"];
-
-export const decodeOrFail = <A, I>(schema: Schema.Codec<A, I>) => {
-  const decode = Schema.decodeUnknownEffect(schema);
-
-  return (input: unknown) =>
-    decode(input).pipe(Effect.mapError((cause) => new DriverError({ cause })));
-};

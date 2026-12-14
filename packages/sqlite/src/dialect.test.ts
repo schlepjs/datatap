@@ -32,6 +32,7 @@ describe("the SQLite dialect", () => {
   });
 
   it("reads its state as text and upserts it by table name", () => {
+    expect(sqliteDialect.value("timestamp", "not-a-timestamp")).toBe("not-a-timestamp");
     expect(readState(sqliteDialect, "tickets")).toStrictEqual({
       sql: 'SELECT CAST(state AS TEXT) AS state FROM "_datatap_state" WHERE table_name = ?',
       values: ["tickets"],

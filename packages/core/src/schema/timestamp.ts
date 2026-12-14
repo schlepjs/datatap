@@ -15,6 +15,16 @@ const daysInMonth = (year: number, month: number) =>
   month === 2 && isLeapYear(year) ? 29 : (DAYS_IN_MONTH[month - 1] ?? 0);
 
 export const parseIsoTimestampMicros = (value: string): bigint | undefined => {
+  if (
+    value.length < 17 ||
+    value.length > 35 ||
+    value.charCodeAt(4) !== 45 ||
+    value.charCodeAt(7) !== 45 ||
+    value.charCodeAt(13) !== 58
+  ) {
+    return undefined;
+  }
+
   const match = ISO_TIMESTAMP.exec(value);
 
   if (match === null) {
@@ -64,6 +74,13 @@ const MICROS_PER_SECOND = 1_000_000n;
 
 const FIRST_MICROSECOND_OF_YEAR_1 = BigInt(new Date(0).setUTCFullYear(1, 0, 1)) * 1000n;
 
+export const formatUtcTimestampMicros = (micros: bigint) => {
+  const fraction = ((micros % MICROS_PER_SECOND) + MICROS_PER_SECOND) % MICROS_PER_SECOND;
+  const whole = new Date(Number((micros - fraction) / 1000n)).toISOString().slice(0, 19);
+
+  return `${whole}.${fraction.toString().padStart(MICROSECOND_DIGITS, "0")}Z`;
+};
+
 export const toUtcTimestamp = (value: string) => {
   const micros = parseIsoTimestampMicros(value);
 
@@ -71,8 +88,5 @@ export const toUtcTimestamp = (value: string) => {
     return value;
   }
 
-  const fraction = ((micros % MICROS_PER_SECOND) + MICROS_PER_SECOND) % MICROS_PER_SECOND;
-  const whole = new Date(Number((micros - fraction) / 1000n)).toISOString().slice(0, 19);
-
-  return `${whole}.${fraction.toString().padStart(MICROSECOND_DIGITS, "0")}Z`;
+  return formatUtcTimestampMicros(micros);
 };

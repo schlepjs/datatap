@@ -20,7 +20,12 @@ const instantInYearZero = (value: string) => {
 
 export const datetimeOf = (value: string) => {
   const utc = toUtcTimestamp(value);
-  const match = UTC_TIMESTAMP.exec(utc === value ? instantInYearZero(value) : utc);
+
+  if (utc !== value) {
+    return `${utc.slice(0, 10)} ${utc.slice(11, 26)}`;
+  }
+
+  const match = UTC_TIMESTAMP.exec(instantInYearZero(value));
 
   return match === null ? value : `${match[1]} ${match[2]}`;
 };

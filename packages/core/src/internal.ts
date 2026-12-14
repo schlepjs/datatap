@@ -1,4 +1,4 @@
-import { Cause, Effect, Exit, Schema, Scope } from "effect";
+import { Cause, Effect, Exit, Random, Schema, Scope } from "effect";
 
 import type { Destination, Row, SchemaChange } from "./destination.ts";
 import { DescribedError } from "./errors.ts";
@@ -13,7 +13,28 @@ export {
   STAGE_ROW_COLUMN,
   VERSION_COLUMN,
 } from "./schema/reserved.ts";
-export { toUtcTimestamp } from "./schema/timestamp.ts";
+export {
+  formatUtcTimestampMicros,
+  parseIsoTimestampMicros,
+  toUtcTimestamp,
+} from "./schema/timestamp.ts";
+
+const HEX_HALF = 0x1_00_00_00;
+
+const hexChunk = Random.nextIntBetween(0, HEX_HALF).pipe(
+  Effect.map((part) => part.toString(16).padStart(6, "0")),
+);
+
+export const newTransactionId = Effect.all([hexChunk, hexChunk]).pipe(
+  Effect.map(([left, right]) => `${left}${right}`),
+);
+
+export const decodeOrFail = <A, I>(schema: Schema.Codec<A, I>) => {
+  const decode = Schema.decodeUnknownEffect(schema);
+
+  return (value: unknown) =>
+    decode(value).pipe(Effect.mapError((cause) => new DriverError({ cause })));
+};
 
 export class DriverError extends Schema.TaggedError<
   DriverError,

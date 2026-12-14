@@ -1,9 +1,12 @@
-import { castStateAsText, onConflictDoUpdate, orderNullsFirst } from "@datatap/sql";
+import { formatUtcTimestampMicros, parseIsoTimestampMicros } from "@datatap/core/internal";
+import { castStateAsText, onConflictDoUpdate, orderNullsFirst, quoteDouble } from "@datatap/sql";
 import type { SqlCatalog, SqlDialect } from "@datatap/sql";
 
-import { toUtcTimestamp } from "./timestamp.ts";
+const toUtc = (value: string) => {
+  const micros = parseIsoTimestampMicros(value);
 
-const quote = (identifier: string) => `"${identifier.replaceAll('"', '""')}"`;
+  return micros === undefined ? value : formatUtcTimestampMicros(micros);
+};
 
 const types = {
   text: "TEXT",
@@ -15,15 +18,15 @@ const types = {
 } as const;
 
 export const sqliteDialect: SqlDialect = {
-  table: quote,
-  identifier: quote,
+  table: quoteDouble,
+  identifier: quoteDouble,
   types,
   keyTypes: types,
   stateTypes: { state: "TEXT", updatedAt: "TEXT" },
   placeholder: () => "?",
   maxParameters: 32_766,
   value: (type, value) =>
-    type === "timestamp" && typeof value === "string" ? toUtcTimestamp(value) : (value ?? null),
+    type === "timestamp" && typeof value === "string" ? toUtc(value) : (value ?? null),
   onConflict: onConflictDoUpdate,
   stateText: castStateAsText,
   nullsFirst: orderNullsFirst,

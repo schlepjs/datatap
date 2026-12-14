@@ -3,12 +3,14 @@ import type { Row, TableSchema } from "@datatap/core";
 import {
   attempt,
   attemptPromise,
+  decodeOrFail,
   DriverError,
   hasNoRows,
+  newTransactionId,
   observeInState,
 } from "@datatap/core/internal";
 import type { EffectConnection, EffectTransaction } from "@datatap/core/internal";
-import { Effect, Random, Schema } from "effect";
+import { Effect, Schema } from "effect";
 
 import type { RedisClient } from "./client.ts";
 import type { Entry } from "./entry.ts";
@@ -32,13 +34,6 @@ type Phase =
 
 const STAGE_TTL_MS = 3_600_000;
 
-const decodeOrFail = <A, I>(schema: Schema.Codec<A, I>) => {
-  const decode = Schema.decodeUnknownEffect(schema);
-
-  return (input: unknown) =>
-    decode(input).pipe(Effect.mapError((cause) => new DriverError({ cause })));
-};
-
 const decodeClaim = decodeOrFail(
   Schema.Tuple([Schema.NullOr(Schema.String), Schema.NullOr(Schema.String)]),
 );
@@ -49,33 +44,8 @@ const decodeAdded = decodeOrFail(Schema.Int);
 
 const decodeOutcome = decodeOrFail(Schema.Literals(["ok", "conflict", "stage-lost"]));
 
-const hexDigits = Effect.map(Random.nextIntBetween(0, 16 ** 6), (value) =>
-  value.toString(16).padStart(6, "0"),
-);
-
-const newTransactionId = Effect.map(Effect.all([hexDigits, hexDigits]), (parts) => parts.join(""));
-
 const entryOf = (entries: Entries, table: string) =>
   Object.hasOwn(entries, table) ? entries[table] : undefined;
-
-const keyParts = (entries: Entries, table: TableSchema, row: Row) => {
-  const configured = entryOf(entries, table.name);
-
-  if (configured !== undefined) {
-    return configured.key(row);
-  }
-
-  const primaryKey = table.columns.filter((column) => column.primaryKey);
-
-  if (primaryKey.length === 0) {
-    throw new MissingKey({
-      table: table.name,
-      message: `${table.name} has no primary key and no entry, so its rows have no Redis key.`,
-    });
-  }
-
-  return [table.name, ...primaryKey.map(({ name, type }) => inUtc(type, row[name]))];
-};
 
 const keyColumnsOnly = (table: TableSchema, key: Row): Row => {
   const own: ReadonlyMap<PropertyKey, Row[string]> = new Map(Object.entries(key));
@@ -92,6 +62,25 @@ const keyColumnsOnly = (table: TableSchema, key: Row): Row => {
       return own.get(name);
     },
   });
+};
+
+const keyBuilderOf = (entries: Entries, table: TableSchema, isDelete: boolean) => {
+  const configured = entryOf(entries, table.name);
+
+  if (configured !== undefined) {
+    return (row: Row) => configured.key(isDelete ? keyColumnsOnly(table, row) : row);
+  }
+
+  const primaryKey = table.columns.filter((column) => column.primaryKey);
+
+  if (primaryKey.length === 0) {
+    throw new MissingKey({
+      table: table.name,
+      message: `${table.name} has no primary key and no entry, so its rows have no Redis key.`,
+    });
+  }
+
+  return (row: Row) => [table.name, ...primaryKey.map(({ name, type }) => inUtc(type, row[name]))];
 };
 
 const transaction = (client: RedisClient, keys: Keyspace, entries: Entries): EffectTransaction => {
@@ -120,16 +109,27 @@ const transaction = (client: RedisClient, keys: Keyspace, entries: Entries): Eff
       );
     });
 
-  const write = stageWith((table, rows) =>
-    rows.flatMap((row) => [keys.row(keyParts(entries, table, row)), encodeRow(table, row)]),
-  );
+  const write = stageWith((table, rows) => {
+    const keyPartsOf = keyBuilderOf(entries, table, false);
+    const fields: Array<string> = [];
 
-  const remove = stageWith((table, rows) =>
-    rows.flatMap((row) => [
-      keys.row(keyParts(entries, table, keyColumnsOnly(table, row))),
-      TOMBSTONE,
-    ]),
-  );
+    for (const row of rows) {
+      fields.push(keys.row(keyPartsOf(row)), encodeRow(table, row));
+    }
+
+    return fields;
+  });
+
+  const remove = stageWith((table, rows) => {
+    const keyPartsOf = keyBuilderOf(entries, table, true);
+    const fields: Array<string> = [];
+
+    for (const row of rows) {
+      fields.push(keys.row(keyPartsOf(row)), TOMBSTONE);
+    }
+
+    return fields;
+  });
 
   const commit = Effect.fnUntraced(function* () {
     const current = phase;

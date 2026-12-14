@@ -1,6 +1,7 @@
 import type { Destination, Row, TableSchema } from "@datatap/core";
 import {
   DriverError,
+  LOAD_ID_COLUMN,
   attempt,
   attemptPromise,
   fromEffect,
@@ -55,8 +56,6 @@ interface Manifest {
   readonly files: ReadonlyArray<StoredFile>;
   readonly obsolete: ReadonlyArray<string>;
 }
-
-const LOAD_ID_COLUMN = "_datatap_load_id";
 
 const DEFAULT_MIN_AGE_MS = 60 * 60 * 1000;
 
