@@ -1,5 +1,5 @@
 import { DescribedError } from "@datatap/core";
-import type { Row, SchemaChange, TableSchema } from "@datatap/core";
+import type { ObservedTable, Row, SchemaChange, TableSchema } from "@datatap/core";
 import {
   decodeOrFail,
   DELETED_COLUMN,
@@ -42,6 +42,7 @@ interface Staged {
   readonly truncate: boolean;
   readonly rebuild: boolean;
   readonly versioned: boolean;
+  readonly touched: boolean;
 }
 
 type Phase =
@@ -51,6 +52,10 @@ type Phase =
   | { readonly kind: "closed" };
 
 const TABLE_ALREADY_EXISTS = "57";
+
+const CANNOT_GET_CREATE_TABLE_QUERY = "390";
+
+const absent: ObservedTable = { kind: "absent" };
 
 const LIST_OBJECTS =
   "SELECT name, comment FROM system.tables WHERE database = currentDatabase() AND (startsWith(name, {marker:String}) OR startsWith(name, {stage:String}))";
@@ -224,7 +229,7 @@ const transaction = (client: Client): EffectTransaction => {
   let phase: Phase = { kind: "idle" };
   let written: string | undefined;
 
-  const stageFor = Effect.fnUntraced(function* (created: TableSchema | undefined) {
+  const openStage = Effect.fnUntraced(function* (created: TableSchema | undefined) {
     if (phase.kind === "staged") {
       return phase;
     }
@@ -248,6 +253,7 @@ const transaction = (client: Client): EffectTransaction => {
       truncate: false,
       rebuild: false,
       versioned: false,
+      touched: false,
     };
 
     phase = begun;
@@ -263,6 +269,30 @@ const transaction = (client: Client): EffectTransaction => {
     phase = staged;
 
     return staged;
+  });
+
+  const stageFor = (created: TableSchema | undefined) =>
+    Effect.map(openStage(created), (staged) => {
+      const touched: Staged = { ...staged, touched: true };
+
+      phase = touched;
+
+      return touched;
+    });
+
+  const observeThroughStage = Effect.fnUntraced(function* (expected: TableSchema) {
+    const claimed = phase;
+    const staged = yield* openStage(undefined).pipe(
+      Effect.catchIf(
+        (error) => isCode(error, CANNOT_GET_CREATE_TABLE_QUERY),
+        () =>
+          Effect.sync(() => {
+            phase = claimed;
+          }),
+      ),
+    );
+
+    return staged === undefined ? absent : yield* observeColumnsOf(client, expected, staged.stage);
   });
 
   const applyChange = Effect.fnUntraced(function* (change: SchemaChange) {
@@ -328,7 +358,7 @@ const transaction = (client: Client): EffectTransaction => {
 
     const next = current.version + 1;
     const pending: Pending | undefined =
-      staged === undefined
+      staged === undefined || !staged.touched
         ? undefined
         : { stage: staged.stage, truncate: staged.truncate, rebuild: staged.rebuild };
     const creates = staged !== undefined && mayCreate(staged, staged.creates);
@@ -387,7 +417,13 @@ const transaction = (client: Client): EffectTransaction => {
   return {
     observe: (expected) =>
       Effect.suspend(() =>
-        observeColumnsOf(client, expected, phase.kind === "staged" ? phase.stage : expected.name),
+        phase.kind === "claimed"
+          ? observeThroughStage(expected)
+          : observeColumnsOf(
+              client,
+              expected,
+              phase.kind === "staged" ? phase.stage : expected.name,
+            ),
       ),
     hasRows: (table) => holdsRows(client, table),
     claim: Effect.fnUntraced(function* (table: string) {
