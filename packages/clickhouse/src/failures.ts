@@ -23,7 +23,7 @@ export class CommitNotApplied extends Schema.TaggedError<
   }
 
   get hint() {
-    return "This run's commit is recorded, but moving its rows into the table failed. The next run of this table finishes the move before it loads anything, so run again.";
+    return "This run's commit is recorded, but moving its rows into the table failed. The next run of this table finishes the move before it loads anything, so run again. If the message says the tables have different structure, a column of the table was added, dropped or retyped during the run: put the columns back as datatap created them, and the next run finishes the move.";
   }
 }
 

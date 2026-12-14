@@ -192,4 +192,42 @@ describe("a ClickHouse transaction's lifecycle", () => {
       await connection.close();
     }),
   );
+
+  it.effect(
+    "commits a run that observed its table and wrote nothing with its marker alone, moving nothing and leaving no stage",
+    () =>
+      Effect.promise(async () => {
+        const { client, destination } = database();
+        const table = tableOf(freshName("idle"), "append");
+        const issued: Array<string> = [];
+
+        await commitRound(destination(), table, false, items, "seed");
+
+        const connection = await clickhouse({
+          client: intercepting(client, (query, run) => {
+            issued.push(query);
+
+            return run();
+          }),
+        }).connect();
+        const transaction = await connection.begin();
+
+        expect(await transaction.observe(table)).toStrictEqual({ kind: "present", drift: [] });
+        await transaction.claim(table.name, signal);
+        expect(await transaction.observe(table)).toStrictEqual({ kind: "present", drift: [] });
+        await transaction.writeState(table.name, "idle");
+        await transaction.commit(signal);
+
+        expect(await connection.readState(table.name, signal)).toBe("idle");
+        await connection.close();
+
+        expect(issued.filter((query) => query.includes("PARTITION"))).toStrictEqual([]);
+        expect(
+          (await tableNames(client)).filter((name) =>
+            name.startsWith(`_datatap_stage__${table.name}__`),
+          ),
+        ).toStrictEqual([]);
+        expect(await readItems(client, table)).toHaveLength(2);
+      }),
+  );
 });

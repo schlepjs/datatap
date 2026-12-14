@@ -50,6 +50,8 @@ HasStage(f) == Kind(f) # "noop"
 
 Stage(r) == stg[r].v > 0
 
+OwnsStage(f) == HasStage(f) \/ Stage(Me(f))
+
 Latest ==
   IF \A v \in Versions : mk[v] = NoRun THEN 0
   ELSE CHOOSE v \in Versions : mk[v] # NoRun /\ \A u \in Versions : u > v => mk[u] = NoRun
@@ -77,7 +79,7 @@ Init ==
   /\ res = [r \in Runs |-> "none"]
   /\ w = [f \in Writers |-> Blank]
 
-Begin(f) == IF HasStage(f) THEN "stage" ELSE "cas"
+Begin(f) == "stage"
 AfterSettle(f, ds, dm) == IF ds = {} /\ dm = {} THEN Begin(f) ELSE "settle"
 
 In(f, pc) == [Blank EXCEPT !.round = w[f].round, !.pc = pc]
@@ -200,7 +202,12 @@ DropOlderMarker(f) ==
 
 CreateStage(f) ==
   /\ w[f].pc = "stage"
-  /\ IF w[f].base = 0 \/ tx
+  /\ IF ~HasStage(f)
+       THEN /\ stg' = IF tx THEN [stg EXCEPT ![Me(f)] = [v |-> w[f].base + 1, full |-> FALSE]]
+                      ELSE stg
+            /\ Moves(f, [w[f] EXCEPT !.pc = "cas"])
+            /\ UNCHANGED rv
+     ELSE IF w[f].base = 0 \/ tx
        THEN /\ stg' = [stg EXCEPT ![Me(f)] = [v |-> w[f].base + 1, full |-> FALSE]]
             /\ rv' = [rv EXCEPT ![Me(f)] = IF Keyed(Me(f)) THEN w[f].base + 1 ELSE 0]
             /\ Moves(f, [w[f] EXCEPT !.pc = IF Kind(f) = "replace" THEN "trunc" ELSE "ins"])
@@ -263,7 +270,7 @@ CreateMarker(f) ==
                                  ELSE In(f, "sweep")
                           ELSE [w[f] EXCEPT !.pc = "verify"])
        ELSE /\ UNCHANGED <<mk, chain>>
-            /\ IF HasStage(f) THEN Moves(f, DropsStageThen(f, "conflict"))
+            /\ IF OwnsStage(f) THEN Moves(f, DropsStageThen(f, "conflict"))
                ELSE Ends(f, "conflict")
   /\ UNCHANGED <<stg, tx, tgt, rv, limbo, fl>>
 
@@ -297,11 +304,11 @@ AmbiguousMarkerNeverLands(f) ==
 Verify(f) ==
   /\ w[f].pc = "verify"
   /\ LET v == w[f].base + 1
-         doomed == {r \in Runs : Stage(r) /\ r # Me(f)
+         doomed == {r \in Runs : Stage(r) /\ (r # Me(f) \/ ~HasStage(f))
                                  /\ (Is("commit-sweeps-stages-above-own") \/ stg[r].v <= v)}
          kind == IF Is("verify-conflict-is-definite") THEN "conflict" ELSE "superseded"
      IN IF Latest > v
-          THEN IF HasStage(f) THEN Moves(f, DropsStageThen(f, kind)) ELSE Ends(f, kind)
+          THEN IF OwnsStage(f) THEN Moves(f, DropsStageThen(f, kind)) ELSE Ends(f, kind)
           ELSE IF ~HasStage(f)
             THEN Moves(f, [In(f, "sweep") EXCEPT !.sw = doomed])
             ELSE IF Is("apply-before-cas")
