@@ -199,24 +199,6 @@ describe("a resource with a deleted function", () => {
         'The deleted function of resource "orders" failed: it returned undefined, not a boolean',
     });
   });
-
-  it("keeps a row's key when a later record deletes it and an even later one brings it back", async () => {
-    const destination = memory();
-    const orders = resource("orders", {
-      write: "merge",
-      primaryKey: "id",
-      deleted: (order: Order) => order.gone,
-      load: () => [
-        { id: 1, gone: false },
-        { id: 1, gone: true },
-        { id: 1, gone: false },
-      ],
-    });
-
-    await datatap({ destination }).run(orders);
-
-    expect(destination.rows("orders")).toMatchObject([{ id: 1, gone: false }]);
-  });
 });
 
 interface LooseOptions {

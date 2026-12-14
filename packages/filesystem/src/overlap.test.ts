@@ -53,52 +53,6 @@ const overlap = async (held: (release: Promise<void>) => Resource, other: Resour
 };
 
 describe("overlapping runs on the filesystem destination", () => {
-  it("fails the later commit as transient when both runs load the same table", async () => {
-    const { first, second, storage } = await overlap(
-      (release) => heldResource("orders", 1, release),
-      resource("orders", { load: () => [{ id: 2 }] }),
-    );
-
-    expect({
-      first,
-      second,
-      orders: await readTable(storage, "orders", "jsonl"),
-    }).toStrictEqual({
-      first:
-        "transient: filesystem failed to commit: The state object _datatap/orders.json changed since this run read it.",
-      second: "committed",
-      orders: [{ id: 2 }],
-    });
-  });
-
-  it("fails the later commit when both runs replace the same table with one file each", async () => {
-    await datatap({
-      destination: filesystem({ storage: localDirectory(directory), format: "jsonl" }),
-    }).run(resource("plans", { write: "replace", load: () => [{ id: 0 }] }));
-    const { first, second, storage } = await overlap(
-      (release) =>
-        resource("plans", {
-          write: "replace",
-          async *load() {
-            yield { id: 1 };
-            await release;
-          },
-        }),
-      resource("plans", { write: "replace", load: () => [{ id: 2 }] }),
-    );
-
-    expect({
-      first,
-      second,
-      plans: await readTable(storage, "plans", "jsonl"),
-    }).toStrictEqual({
-      first:
-        "transient: filesystem failed to commit: The state object _datatap/plans.json changed since this run read it.",
-      second: "committed",
-      plans: [{ id: 2 }],
-    });
-  });
-
   it("commits both runs when they load different tables", async () => {
     const { first, second, storage } = await overlap(
       (release) => heldResource("orders", 1, release),

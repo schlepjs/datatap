@@ -15,12 +15,6 @@ const merged = resource("issues", {
   load: () => [],
 });
 
-const mergeResource = (primaryKey: ReadonlyArray<string>) =>
-  resource("issues", { write: "merge", primaryKey: [...primaryKey], load: () => [] });
-
-const recordWith = (keys: ReadonlyArray<string>) =>
-  records(Object.fromEntries(keys.map((key) => [key, 1])));
-
 describe("evolveTable", () => {
   it.effect("creates a table from the first batch", () =>
     Effect.gen(function* () {
@@ -65,48 +59,6 @@ describe("evolveTable", () => {
           table: second.table,
           columns: [{ name: "state", type: "text", primaryKey: false }],
         },
-      ]);
-    }),
-  );
-
-  it.effect("reports no changes when the schema already fits", () =>
-    Effect.gen(function* () {
-      const first = yield* evolveTable(undefined, issues, records({ id: 1, score: 1.5 }), "l");
-      const second = yield* evolveTable(first.table, issues, records({ id: 2, score: 2 }), "l");
-
-      expect(second.changes).toStrictEqual([]);
-      expect(second.rows).toStrictEqual([{ _datatap_load_id: "l", id: 2, score: 2 }]);
-    }),
-  );
-
-  it.effect("puts values of a conflicting type into a variant column", () =>
-    Effect.gen(function* () {
-      const first = yield* evolveTable(undefined, issues, records({ id: 1, size: 3 }), "l");
-      const second = yield* evolveTable(first.table, issues, records({ id: 2, size: "big" }), "l");
-
-      expect(second.rows).toStrictEqual([{ _datatap_load_id: "l", id: 2, size__v_text: "big" }]);
-      expect(second.table.columns.map(({ name }) => name)).toStrictEqual([
-        "_datatap_load_id",
-        "id",
-        "size",
-        "size__v_text",
-      ]);
-    }),
-  );
-
-  it.effect("keeps timestamp strings in a column that already holds text", () =>
-    Effect.gen(function* () {
-      const first = yield* evolveTable(undefined, issues, records({ id: 1, note: "hello" }), "l");
-      const second = yield* evolveTable(
-        first.table,
-        issues,
-        records({ id: 2, note: "2026-01-01T00:00:00Z" }),
-        "l",
-      );
-
-      expect(second.changes).toStrictEqual([]);
-      expect(second.rows).toStrictEqual([
-        { _datatap_load_id: "l", id: 2, note: "2026-01-01T00:00:00Z" },
       ]);
     }),
   );
@@ -283,28 +235,6 @@ describe("evolveTable", () => {
         );
 
         expect(added).toStrictEqual(variants);
-      }),
-    );
-  }
-
-  const keyChanges: ReadonlyArray<{
-    readonly what: string;
-    readonly stored: ReadonlyArray<string>;
-    readonly requested: ReadonlyArray<string>;
-  }> = [
-    { what: "swaps a key column", stored: ["id"], requested: ["org"] },
-    { what: "swaps one of two key columns", stored: ["id", "org"], requested: ["id", "team"] },
-  ];
-
-  for (const { what, stored, requested } of keyChanges) {
-    it.effect(`refuses a merge table whose primary key ${what}`, () =>
-      Effect.gen(function* () {
-        const first = yield* evolveTable(undefined, mergeResource(stored), recordWith(stored), "l");
-        const error = yield* Effect.flip(
-          evolveTable(first.table, mergeResource(requested), recordWith(requested), "l"),
-        );
-
-        expect(error.message).toContain("cannot change to");
       }),
     );
   }

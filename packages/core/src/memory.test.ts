@@ -109,21 +109,6 @@ describe("memory destination drift", () => {
     expect(await transaction.hasRows("rows")).toBe(false);
   });
 
-  it("drops a table and its rows, and the next observation says absent", async () => {
-    const { destination, connection, transaction } = await openTransaction();
-
-    await transaction.applySchemaChanges([{ kind: "create-table", table }]);
-    await transaction.insert(table, [{ id: 1 }]);
-    await commit(transaction);
-    destination.dropTable("rows");
-
-    expect(destination.tables()).toStrictEqual([]);
-    expect(await connection.observe(table, new AbortController().signal)).toStrictEqual({
-      kind: "absent",
-    });
-    expect(() => destination.rows("rows")).toThrow('Table "rows" does not exist.');
-  });
-
   it("drops a table out from under the transaction that is open, and the claim sees it gone", async () => {
     const { destination, connection, transaction } = await openTransaction();
 

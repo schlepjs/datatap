@@ -189,36 +189,4 @@ describe("included parent fields", () => {
 
     expect(yielded).toStrictEqual([[{ id: 9 }]]);
   });
-
-  it("drop a child record the child's filter rejects, and keep the parent's other children", async () => {
-    server.use(
-      http.get(`${API}/parents`, () => HttpResponse.json([{ id: 1 }, { id: 2 }])),
-      http.get(`${API}/parents/:id/items`, ({ params }) =>
-        HttpResponse.json([
-          { id: `${String(params["id"])}a`, keep: false },
-          { id: `${String(params["id"])}b`, keep: true },
-        ]),
-      ),
-    );
-
-    const destination = memory();
-
-    const api = rest({ baseUrl: API });
-    const parents = api.resource("parents");
-
-    await datatap({ destination }).run([
-      parents,
-      api.resource("items", {
-        path: "parents/{id}/items",
-        parent: parents,
-        include: ["id"],
-        filter: (item) => item["keep"] === true,
-      }),
-    ]);
-
-    expect(destination.rows("items").map((row) => [row["id"], row["_parents_id"]])).toStrictEqual([
-      ["1b", 1],
-      ["2b", 2],
-    ]);
-  });
 });

@@ -27,6 +27,12 @@ const TableState = Schema.Struct({
   version: Schema.Literal(2),
   schema: Schema.optional(Table),
   cursor: Schema.optional(CursorState),
+  progress: Schema.optional(
+    Schema.Struct({
+      loadId: Schema.String,
+      position: Schema.String,
+    }),
+  ),
 });
 
 const StateJson = Schema.fromJsonString(TableState);

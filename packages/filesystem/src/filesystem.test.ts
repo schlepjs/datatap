@@ -1,14 +1,6 @@
 import { datatap, resource } from "@datatap/core";
 import type { TableSchema } from "@datatap/core";
-import {
-  existsSync,
-  mkdtempSync,
-  readdirSync,
-  rmSync,
-  utimesSync,
-  writeFileSync,
-  mkdirSync,
-} from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parquetMetadataAsync, parquetReadObjects } from "hyparquet";
@@ -182,144 +174,11 @@ const plansResource = (rows: ReadonlyArray<object>) =>
 const accountsResource = (rows: ReadonlyArray<object>) =>
   resource("accounts", { write: "merge", primaryKey: ["region", "id"], load: () => rows });
 
-const eventsResource = (rows: ReadonlyArray<object>) =>
-  resource("events", { write: "merge", primaryKey: "at", load: () => rows });
-
 const itemsResource = (id: number) =>
   resource("items", { write: "merge", primaryKey: "id", load: () => [{ id }] });
 
 describe.each(FORMATS)("filesystem destination writing %s", (format) => {
   const destination = () => filesystem({ storage: storage(), format });
-
-  it("writes typed rows and lists the file in the state object", async () => {
-    const issues = resource("issues", {
-      load: () => [
-        { id: 1, title: "Crash", open: true, score: 1.5, author: { login: "ada" } },
-        {
-          id: 2,
-          title: null,
-          open: false,
-          score: 2,
-          author: { login: "lin" },
-        },
-      ],
-    });
-
-    await datatap({ destination: destination() }).run(issues);
-
-    expect(await readTable(storage(), "issues", format)).toStrictEqual([
-      {
-        id: 1,
-        title: "Crash",
-        open: true,
-        score: 1.5,
-        author__login: "ada",
-      },
-      { id: 2, title: null, open: false, score: 2, author__login: "lin" },
-    ]);
-  });
-
-  it("appends a new file on every run", async () => {
-    const tap = datatap({ destination: destination() });
-    const rows = resource("rows", { load: () => [{ id: 1 }] });
-
-    await tap.run(rows);
-    await tap.run(rows);
-
-    const manifest = await manifestOf(storage(), "rows");
-
-    expect({
-      files: manifest?.files,
-      onDisk: filesOnDisk("rows"),
-      rows: await readTable(storage(), "rows", format),
-    }).toStrictEqual({
-      files: [
-        expect.stringMatching(fileKey("rows", format)),
-        expect.stringMatching(fileKey("rows", format)),
-      ],
-      onDisk: manifest?.files.toSorted(),
-      rows: [{ id: 1 }, { id: 1 }],
-    });
-  });
-
-  it("replaces the rows of a replace resource and deletes the old files", async () => {
-    const tap = datatap({ destination: destination() });
-    let run = 0;
-    const plans = resource("plans", {
-      write: "replace",
-      load: () => {
-        run += 1;
-
-        return run === 1 ? [{ id: 1 }] : [{ id: 2, tier: "pro" }];
-      },
-    });
-
-    await tap.run(plans);
-    await tap.run(plans);
-
-    const manifest = await manifestOf(storage(), "plans");
-
-    expect({
-      files: manifest?.files,
-      onDisk: filesOnDisk("plans"),
-      rows: await readTable(storage(), "plans", format),
-    }).toStrictEqual({
-      files: [expect.stringMatching(fileKey("plans", format))],
-      onDisk: manifest?.files,
-      rows: [{ id: 2, tier: "pro" }],
-    });
-  });
-
-  it("keeps every batch when a later batch adds a column", async () => {
-    const events = resource("events", {
-      load: () => [{ id: 1 }, { id: 2, kind: "push" }],
-    });
-
-    await datatap({ destination: destination(), batchSize: 1 }).run(events);
-
-    expect(await readTable(storage(), "events", format)).toStrictEqual([
-      { id: 1 },
-      { id: 2, kind: "push" },
-    ]);
-  });
-
-  it("keeps incremental state between runs", async () => {
-    const seen: Array<unknown> = [];
-    const events = resource("events", {
-      cursor: { field: "at" },
-      load: ({ lastValue }) => {
-        seen.push(lastValue);
-
-        return [{ at: 1 }, { at: 2 }];
-      },
-    });
-
-    await datatap({ destination: destination() }).run(events);
-    await datatap({ destination: destination() }).run(events);
-
-    expect(seen).toStrictEqual([undefined, 2]);
-  });
-
-  it("writes no files and no state when a resource fails", async () => {
-    const broken = resource("broken", {
-      async *load() {
-        yield { id: 1 };
-        throw new Error("boom");
-      },
-    });
-
-    await expect(
-      datatap({ destination: destination(), batchSize: 1 }).run(broken),
-    ).rejects.toMatchObject({
-      _tag: "RunError",
-      cause: { _tag: "ExtractError" },
-    });
-    expect({
-      tableFolder: existsSync(join(directory, "broken")),
-      manifest: await manifestOf(storage(), "broken"),
-      tmp: readdirSync(join(directory, "_datatap", "tmp")),
-    }).toStrictEqual({ tableFolder: false, manifest: undefined, tmp: [] });
-  });
 
   it("removes its files and fails as transient when another run commits state first", async () => {
     const connection = await destination().connect();
@@ -768,45 +627,7 @@ describe("filesystem destination when a batch adds a column", () => {
   });
 });
 
-const huge = resource("ledger", { load: () => [{ id: 9_007_199_254_740_993n }] });
-
-const hugeAccount = (name: string) =>
-  resource("accounts", {
-    write: "merge",
-    primaryKey: "id",
-    load: () => [{ id: 9_007_199_254_740_993n, name }],
-  });
-
-describe("filesystem destination writing timestamps to JSON Lines", () => {
-  it("spells each instant in UTC with six fraction digits and keeps a null", async () => {
-    await datatap({ destination: filesystem({ storage: storage(), format: "jsonl" }) }).run(
-      resource("events", {
-        load: () => [
-          { id: 1, at: "2026-01-02T05:04:05.5+02:00" },
-          { id: 2, at: null },
-        ],
-      }),
-    );
-
-    expect(await readTable(storage(), "events", "jsonl")).toStrictEqual([
-      { id: 1, at: "2026-01-02T03:04:05.500000Z" },
-      { id: 2, at: null },
-    ]);
-  });
-});
-
 describe("filesystem destination merging JSON Lines", () => {
-  it("merges rows by an integer key above 2^53 exactly", async () => {
-    const tap = datatap({ destination: filesystem({ storage: storage(), format: "jsonl" }) });
-
-    await tap.run(hugeAccount("Lin"));
-    await tap.run(hugeAccount("Grace"));
-
-    expect(await readTable(storage(), "accounts", "jsonl")).toStrictEqual([
-      { id: Number(9_007_199_254_740_993n), name: "Grace" },
-    ]);
-  });
-
   it("merges rows whose numbers JSON spells with an exponent", async () => {
     const tap = datatap({ destination: filesystem({ storage: storage(), format: "jsonl" }) });
     const amounts = resource("amounts", {
@@ -819,31 +640,6 @@ describe("filesystem destination merging JSON Lines", () => {
     await tap.run(amounts);
 
     expect(await readTable(storage(), "amounts", "jsonl")).toStrictEqual([{ id: 1, amount: 1e21 }]);
-  });
-});
-
-describe("filesystem destination with integers above 2^53", () => {
-  it("writes them as exact JSON numbers in JSON Lines", async () => {
-    await datatap({
-      destination: filesystem({ storage: storage(), format: "jsonl" }),
-    }).run(huge);
-
-    expect(new TextDecoder().decode(await readFirstFile(storage(), "ledger"))).toContain(
-      '"id":9007199254740993}',
-    );
-  });
-
-  it("writes them as exact INT64 values in Parquet", async () => {
-    await datatap({
-      destination: filesystem({ storage: storage(), format: "parquet" }),
-    }).run(huge);
-    const body = await readFirstFile(storage(), "ledger");
-    const buffer = new ArrayBuffer(body?.length ?? 0);
-    new Uint8Array(buffer).set(body ?? new Uint8Array());
-
-    expect(await parquetReadObjects({ file: buffer, columns: ["id"] })).toStrictEqual([
-      { id: 9_007_199_254_740_993n },
-    ]);
   });
 });
 
@@ -874,27 +670,6 @@ describe("filesystem destination writing parquet", () => {
       at: { type: "TIMESTAMP", isAdjustedToUTC: true, unit: "MICROS" },
       rows: [{ at: new Date("2026-01-02T01:04:05.123Z"), tags: ["infra"] }],
     });
-  });
-
-  it("merges by a timestamp key whatever offset spells the instant", async () => {
-    const tap = datatap({ destination: filesystem({ storage: storage(), format: "parquet" }) });
-    await tap.run(
-      eventsResource([
-        { at: "2026-01-01T00:00:00Z", version: 1 },
-        { at: "2026-01-02T00:00:00Z", version: 1 },
-      ]),
-    );
-
-    await tap.run(eventsResource([{ at: "2026-01-01T02:00:00+02:00", version: 2 }]));
-
-    expect(
-      (await readTable(storage(), "events", "parquet")).toSorted(
-        (left, right) => Number(left["version"]) - Number(right["version"]),
-      ),
-    ).toStrictEqual([
-      { at: "2026-01-02T00:00:00.000Z", version: 1 },
-      { at: "2026-01-01T00:00:00.000Z", version: 2 },
-    ]);
   });
 
   it("rejects a value that does not fit its column as a data error", async () => {

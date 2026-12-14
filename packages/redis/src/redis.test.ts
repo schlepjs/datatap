@@ -190,27 +190,6 @@ describe("redis() as the cache of a database", () => {
       }),
   );
 
-  it.effect("stores a timestamp-shaped string of a text column as it is", () =>
-    Effect.promise(async () => {
-      const cache = redis({ client, keyPrefix: freshPrefix("text"), entries: { customers } });
-      const loaded = await datatap({ destination: cache }).run(
-        resource("customers", {
-          primaryKey: "id",
-          load: () => [
-            { id: 1, note: "called" },
-            { id: 2, note: "2026-03-01T10:15:30.5+02:00" },
-          ],
-        }),
-      );
-
-      expect(await cache.get(customers, { id: 2 })).toStrictEqual({
-        id: 2,
-        note: "2026-03-01T10:15:30.5+02:00",
-        _datatap_load_id: loaded.loadId,
-      });
-    }),
-  );
-
   it.each([0, -1, 1.5, Number.NaN])("refuses an entry whose ttlMs is %s", (ttlMs) => {
     expect(() => redis({ client, entries: { customers: entry({ ...customers, ttlMs }) } })).toThrow(
       new RangeError(

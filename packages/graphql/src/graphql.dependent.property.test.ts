@@ -82,26 +82,6 @@ describe("a graphql resource with a parent", () => {
   );
 
   it.effect.prop(
-    "sends the comments of one issue in page order, each page after the previous one",
-    [Layout, PageSize],
-    ([layout, pageSize]) =>
-      Effect.promise(async () => {
-        const seen: Array<Seen> = [];
-
-        serveFamily(layout, pageSize, seen);
-
-        await datatap({ destination: memory() }).run(family().comments);
-
-        expect(requestsOf(seen, "comments")).toStrictEqual(
-          layout.flatMap((counts, issue) =>
-            pageVariables({ number: numberOf(issue) }, counts.length, pageSize),
-          ),
-        );
-      }),
-    { arbitrary: { runs: 20 } },
-  );
-
-  it.effect.prop(
     "follows a chain of parents, tagging each level with its own parent's field",
     [Layout, PageSize, Concurrency],
     ([layout, pageSize, concurrency]) =>

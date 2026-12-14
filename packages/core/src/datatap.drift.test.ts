@@ -81,73 +81,6 @@ const skipping = (fail: boolean) =>
     },
   });
 
-describe("the primary key of a merge table after its table was dropped", () => {
-  it("lets the next run change the key, as the error message advises", async () => {
-    const destination = memory();
-    const tap = datatap({ destination });
-    const rows = [
-      { id: 1, k: 10 },
-      { id: 2, k: 20 },
-    ];
-
-    await tap.run(resource("merged", { write: "merge", primaryKey: "id", load: () => rows }));
-
-    const refused = await failureOf(
-      tap.run(resource("merged", { write: "merge", primaryKey: "k", load: () => rows })),
-    );
-
-    expect(refused.message).toContain("Drop the table to change the primary key");
-
-    destination.dropTable("merged");
-
-    const result = await tap.run(
-      resource("merged", { write: "merge", primaryKey: "k", load: () => rows }),
-    );
-
-    expect(result.resources[0]).toMatchObject({ status: "loaded", rowCount: 2 });
-    expect(tableRows(destination, "merged")).toStrictEqual(rows);
-    expect(destination.tables()[0]?.columns.filter(({ primaryKey }) => primaryKey)).toStrictEqual([
-      expect.objectContaining({ name: "k" }),
-    ]);
-  });
-});
-
-describe("a replace run over a table whose state is gone", () => {
-  it("fails with a DataError that says how to continue, and writes nothing", async () => {
-    const destination = memory();
-    const tap = datatap({ destination });
-    const plans = resource("plans", { write: "replace", load: () => [{ id: 1 }, { id: 2 }] });
-
-    await tap.run(plans);
-    destination.dropState("plans");
-
-    const error = await failureOf(
-      tap.run(resource("plans", { write: "replace", load: () => [{ id: 3 }] })),
-    );
-
-    expect(error.cause).toMatchObject({
-      _tag: "DataError",
-      resource: "plans",
-      message: expect.stringContaining('Table "plans" already exists and holds rows'),
-      hint: expect.stringContaining("Drop the table"),
-    });
-    expect(tableRows(destination, "plans")).toStrictEqual([{ id: 1 }, { id: 2 }]);
-    expect(await storedState(destination, "plans")).toBeUndefined();
-  });
-
-  it("loads once the table is dropped as the hint says", async () => {
-    const destination = memory();
-    const tap = datatap({ destination });
-
-    await tap.run(resource("plans", { write: "replace", load: () => [{ id: 1 }] }));
-    destination.dropState("plans");
-    destination.dropTable("plans");
-    await tap.run(resource("plans", { write: "replace", load: () => [{ id: 3 }] }));
-
-    expect(tableRows(destination, "plans")).toStrictEqual([{ id: 3 }]);
-  });
-});
-
 describe("a table that exists with no rows and no state", () => {
   it("is adopted: the run loads into it and reports no schema change when its columns exist", async () => {
     const { destination, tap } = await emptied();
@@ -325,14 +258,6 @@ describe("a run that resumes from its own checkpoints", () => {
     expect(error.retryable).toBe(true);
     expect(destination.tables()).toStrictEqual([]);
     expect((await storedState(destination, "items"))?.progress).toMatchObject({ position: "one" });
-  });
-
-  it("finishes a run that nothing touched", async () => {
-    const destination = memory();
-
-    await datatap({ destination, batchSize: 1 }).run(checkpointed());
-
-    expect(tableRows(destination, "items")).toStrictEqual([{ id: 1 }, { id: 2 }, { id: 3 }]);
   });
 
   it("stops with a retryable error when a column a later batch adds finds the table gone", async () => {

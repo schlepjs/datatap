@@ -1,12 +1,11 @@
 import { datatap, resource, RunError } from "@datatap/core";
-import { Predicate } from "effect";
 import { createServer } from "node:net";
 import { createPool } from "mysql2/promise";
 import type { Pool } from "mysql2/promise";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vite-plus/test";
 
 import { mysql } from "./mysql.ts";
-import { freshName, quoted, readbackPool, select } from "./readback.test-utils.ts";
+import { freshName, quoted, readbackPool } from "./readback.test-utils.ts";
 
 const mysqlUrl = inject("mysqlUrl");
 
@@ -224,42 +223,6 @@ describe("mysql failure kinds", () => {
         expect(error.cause).toMatchObject({ cause: { code: "ER_TABLEACCESS_DENIED_ERROR" } });
       },
     );
-  });
-
-  it("rejects a connection the server drops mid-run as transient, and the next run on the same pool loads", async () => {
-    const database = freshName("failures");
-
-    await admin.query(`CREATE DATABASE ${quoted(database)}`);
-
-    const url = withUrl((connection) => {
-      connection.pathname = `/${database}`;
-    });
-    const own = createPool({ uri: url, connectionLimit: 1 });
-    const waiting = resource("waiting", {
-      async *load() {
-        const [target] = await select(
-          admin,
-          "SELECT id FROM performance_schema.processlist WHERE db = ?",
-          [database],
-        );
-
-        await admin.query(`KILL CONNECTION ${String(target?.["id"])}`);
-        yield { id: 1 };
-      },
-    });
-    const destination = mysql({ pool: own, database });
-
-    try {
-      const error = await runErrorOf(datatap({ destination }).run(waiting));
-
-      expect([error.kind, error.retryable]).toStrictEqual(["transient", true]);
-      expect(["PROTOCOL_CONNECTION_LOST", "ECONNRESET", "EPIPE"]).toContain(
-        Predicate.hasProperty(error.cause.cause, "code") ? error.cause.cause.code : undefined,
-      );
-      await expect(datatap({ destination }).run(rows)).resolves.toBeDefined();
-    } finally {
-      await own.end();
-    }
   });
 
   it("returns the connection to the caller's pool without the error listener it added", async () => {

@@ -44,10 +44,10 @@ export interface DestinationContract {
   readonly create: () => Promise<DestinationHarness>;
 }
 
-export const withHarness = Effect.fnUntraced(function* <A>(
-  create: () => Promise<DestinationHarness>,
-  work: (harness: DestinationHarness) => Promise<A>,
-) {
+export const withHarness = Effect.fnUntraced(function* <
+  H extends { readonly close?: () => Promise<void> },
+  A,
+>(create: () => Promise<H>, work: (harness: H) => Promise<A>) {
   const harness = yield* Effect.acquireRelease(Effect.promise(create), (opened) =>
     Effect.promise(async () => {
       await opened.close?.();

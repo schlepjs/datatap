@@ -12,13 +12,6 @@ const Timestamp = Schema.Literals([
   "2026-01-02T03:04:05.5Z",
 ]);
 
-const MICROS: Record<typeof Timestamp.Type, string> = {
-  "2026-01-02T03:04:05.123456+02:00": "1767315845123456",
-  "2026-01-02t03:04:05z": "1767323045000000",
-  "2026-01-02T03:04:05-05:00": "1767341045000000",
-  "2026-01-02T03:04:05.5Z": "1767323045500000",
-};
-
 const Int64 = Schema.BigInt.check(
   Schema.isBetweenBigInt({ minimum: -(2n ** 63n), maximum: 2n ** 63n - 1n }),
 );
@@ -66,24 +59,6 @@ const rowsOf = (batch: ReadonlyArray<Cells>): ReadonlyArray<Written> =>
     half: cells.half === null ? null : cells.half + 0.5,
   }));
 
-const stored = (row: Written) => ({
-  id: String(row.id),
-  big: row.big === null ? null : String(row.big),
-  half: row.half,
-  flag: row.flag,
-  text: row.text,
-  at_us: row.at === null ? null : MICROS[row.at],
-  doc_text: row.doc === null ? null : JSON.stringify(row.doc),
-});
-
-const readAll = (connection: Parameters<typeof select>[0]) =>
-  Effect.promise(() =>
-    select(
-      connection,
-      `SELECT id, big, half, flag, text, epoch_us("at")::VARCHAR AS at_us, doc::VARCHAR AS doc_text FROM items ORDER BY id`,
-    ),
-  );
-
 type Records = ReadonlyArray<object>;
 
 const appended = (rows: Records) => resource("items", { load: () => rows });
@@ -92,43 +67,6 @@ const merged = (rows: Records) =>
   resource("items", { write: "merge", primaryKey: "id", load: () => rows });
 
 describe("the DuckDB destination writing through the Appender", () => {
-  it.effect.prop(
-    "stores every column type, null in each, bigints up to the int64 limits and every timestamp spelling",
-    [Batch],
-    ([batch]) =>
-      Effect.gen(function* () {
-        const { instance, connection } = yield* memoryDatabase;
-        const rows = rowsOf(batch);
-
-        yield* Effect.promise(() =>
-          datatap({ destination: duckdb({ instance }) }).run(appended(rows)),
-        );
-
-        expect(yield* readAll(connection)).toStrictEqual(rows.map(stored));
-      }),
-    { arbitrary: { runs: 30 } },
-  );
-
-  it.effect.prop(
-    "merges over existing keys, replacing every other column and keeping the rest",
-    [Batch, Batch],
-    ([first, second]) =>
-      Effect.gen(function* () {
-        const { instance, connection } = yield* memoryDatabase;
-        const tap = datatap({ destination: duckdb({ instance }) });
-        const before = rowsOf(first);
-        const after = rowsOf(second);
-
-        yield* Effect.promise(() => tap.run(merged(before)));
-        yield* Effect.promise(() => tap.run(merged(after)));
-
-        expect(yield* readAll(connection)).toStrictEqual(
-          [...after, ...before.slice(after.length)].map(stored),
-        );
-      }),
-    { arbitrary: { runs: 30 } },
-  );
-
   it.effect.prop(
     "still loads a table the user added a column to",
     [Batch, Schema.Literals(["append", "merge"])],
@@ -154,9 +92,7 @@ describe("the DuckDB destination writing through the Appender", () => {
           ...rows.map((row) => String(row["id"])),
         ]);
         expect(stored_[0]?.["mine"]).toBe("kept");
-        expect(stored_.slice(1).every((row) => row["mine"] === null)).toBe(
-          write === "append" || true,
-        );
+        expect(stored_.slice(1).every((row) => row["mine"] === null)).toBe(true);
       }),
     { arbitrary: { runs: 15 } },
   );

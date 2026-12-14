@@ -300,12 +300,13 @@ describe("a windowed rest resource", () => {
   );
 
   it.effect.prop(
-    "stores each record once and ends in the state of one uninterrupted run, whichever requests fail",
+    "resumes every window at its stored request, skips finished windows, never stores the api key, and matches an uninterrupted run",
     [Scenario],
     ([scenario]) =>
       Effect.promise(async () => {
         const layout = layoutOf(scenario);
         const crashed = memory();
+        const reference = memory();
         const resumed = await runUntilLoaded(
           crashed,
           scenario,
@@ -313,52 +314,23 @@ describe("a windowed rest resource", () => {
           true,
           new Set(scenario.crashes),
         );
-        const reference = memory();
-
-        await runUntilLoaded(reference, scenario, layout, true, new Set());
-
+        const { seen: clean } = await runUntilLoaded(reference, scenario, layout, true, new Set());
         const after = await finalState(crashed);
         const expected = await finalState(reference);
-
-        expect(resumed.outcome).toBe("loaded");
-        expect(after.state?.progress).toBeUndefined();
-        expect(after.ids.toSorted(byNumber)).toStrictEqual(layout.charges.map(({ id }) => id));
-        expect({ ...after, ids: after.ids.toSorted(byNumber) }).toStrictEqual({
-          ...expected,
-          ids: expected.ids.toSorted(byNumber),
-        });
-      }),
-    { arbitrary: { runs: 65 } },
-  );
-
-  it.effect.prop(
-    "resumes every window at its stored request, skips finished windows, and never stores the api key",
-    [Scenario],
-    ([scenario]) =>
-      Effect.promise(async () => {
-        const layout = layoutOf(scenario);
-        const { seen, stored, runs } = await runUntilLoaded(
-          memory(),
-          scenario,
-          layout,
-          true,
-          new Set(scenario.crashes),
-        );
-        const { seen: clean } = await runUntilLoaded(memory(), scenario, layout, true, new Set());
         const cleanFirst = new Map(
           [...Map.groupBy(clean, ({ params }) => params["created_gte"])].map(([from, requests]) => [
             from,
             requests[0]?.params["after"],
           ]),
         );
-        const observed = Array.from({ length: runs - 1 }, (_, index) => index + 1).flatMap(
+        const observed = Array.from({ length: resumed.runs - 1 }, (_, index) => index + 1).flatMap(
           (run) => {
-            const position = stored[run - 1];
+            const position = resumed.stored[run - 1];
             const decoded = position === undefined ? undefined : decodeWindows(position);
             const doneBefore = decoded === undefined ? undefined : instant(decoded.doneBefore);
             const states = decoded === undefined ? [] : Object.entries(decoded.windows);
             const byWindow = Map.groupBy(
-              seen.filter((request) => request.run === run),
+              resumed.seen.filter((request) => request.run === run),
               ({ params }) => params["created_gte"],
             );
 
@@ -386,8 +358,7 @@ describe("a windowed rest resource", () => {
             });
           },
         );
-
-        const positions = stored.flatMap((position) =>
+        const positions = resumed.stored.flatMap((position) =>
           position === undefined ? [] : [decodeWindows(position)],
         );
         const kept = positions.slice(1).flatMap((current, index) => {
@@ -414,10 +385,19 @@ describe("a windowed rest resource", () => {
           ];
         });
 
+        expect(resumed.outcome).toBe("loaded");
+        expect(after.state?.progress).toBeUndefined();
+        expect(after.ids.toSorted(byNumber)).toStrictEqual(layout.charges.map(({ id }) => id));
+        expect({ ...after, ids: after.ids.toSorted(byNumber) }).toStrictEqual({
+          ...expected,
+          ids: expected.ids.toSorted(byNumber),
+        });
         expect(kept.every(Boolean)).toBe(true);
-        expect(stored.filter((position) => position?.includes(KEY) === true)).toStrictEqual([]);
+        expect(resumed.stored.filter((position) => position?.includes(KEY) === true)).toStrictEqual(
+          [],
+        );
         expect(observed.map(({ actual }) => actual)).toStrictEqual(
-          observed.map(({ expected }) => expected),
+          observed.map(({ expected: want }) => want),
         );
       }),
     { arbitrary: { runs: 80 } },

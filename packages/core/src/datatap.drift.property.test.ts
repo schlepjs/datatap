@@ -3,7 +3,8 @@ import { Effect, Schema } from "effect";
 
 import { shapedResource } from "./checkpoint.test-utils.ts";
 import { datatap } from "./datatap.ts";
-import { failureOf, storedState, tableRows } from "./drift.test-utils.ts";
+import { countingLooks, failureOf, storedState, tableRows } from "./drift.test-utils.ts";
+import type { LookCounts } from "./drift.test-utils.ts";
 import { memory } from "./memory.ts";
 import { intBetween } from "./property.test-utils.ts";
 import type { ResourceContext } from "./resource.ts";
@@ -180,6 +181,34 @@ describe("a table that changed behind datatap's back", () => {
 
         expect(result.resources[0]).toMatchObject({ status: "loaded" });
         expect(tableRows(destination, "items")).toStrictEqual(expectedRows(plain));
+      }),
+    { arbitrary: { runs: 100 } },
+  );
+
+  it.effect.prop(
+    "observes the table once on the connection and once at the claim, and never asks for rows, when an unchanged resource runs again",
+    [Scenario],
+    ([scenario]) =>
+      Effect.promise(async () => {
+        const counts: LookCounts = { connectionObserves: 0, transactionObserves: 0, hasRows: 0 };
+        const tap = datatap({
+          destination: countingLooks(memory(), counts),
+          batchSize: scenario.batchSize,
+        });
+        const incremental = scenario.incremental && scenario.write !== "replace";
+
+        await tap.run(resourceOf(scenario, sourceOf(scenario)));
+
+        counts.connectionObserves = 0;
+        counts.transactionObserves = 0;
+        counts.hasRows = 0;
+
+        const second = await tap.run(
+          resourceOf(scenario, sourceOf(incremental ? scenario : { ...scenario, records: [] })),
+        );
+
+        expect(second.resources[0]).toMatchObject({ status: "loaded", schemaChanges: [] });
+        expect(counts).toStrictEqual({ connectionObserves: 1, transactionObserves: 1, hasRows: 0 });
       }),
     { arbitrary: { runs: 100 } },
   );
