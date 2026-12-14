@@ -7,6 +7,7 @@ import type { ObservedTable } from "./observed.ts";
 import type { TableSchema } from "./schema/types.ts";
 
 export { compare as compareCursorValues } from "./engine/incremental.ts";
+export { positionOf } from "./position.ts";
 export {
   DELETED_COLUMN,
   LOAD_ID_COLUMN,

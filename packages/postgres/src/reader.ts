@@ -21,13 +21,15 @@ const OVERRIDES = new Map<number, Parser>([
   [types.builtins.BYTEA, (text) => text],
 ]);
 
-const parserFor = (oid: number) => {
+const isParser = (value: unknown): value is Parser => Predicate.isFunction(value);
+
+export const sourceParserFor = (oid: number): Parser => {
   const standard: unknown = types.getTypeParser(oid);
 
-  return OVERRIDES.get(oid) ?? (Predicate.isFunction(standard) ? standard : String);
+  return OVERRIDES.get(oid) ?? (isParser(standard) ? standard : String);
 };
 
-const READ_TYPES: CustomTypesConfig = { getTypeParser: parserFor };
+const READ_TYPES: CustomTypesConfig = { getTypeParser: sourceParserFor };
 
 const CATALOG = `SELECT c.relname AS "table", a.attname AS "column", NOT a.attnotnull AS nullable, k.pos::int AS "keyPosition"
 FROM pg_catalog.pg_class c
