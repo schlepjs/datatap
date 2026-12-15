@@ -148,7 +148,7 @@ The TLA+ encoding keeps only the outcomes an invariant reads (`success`, `confli
 ```sh
 eval "$(node verify/formal/tlc.mjs --env)"
 cd verify/formal/clickhouse-commit
-"$JAVA" -XX:+UseParallelGC -cp "$TLA2TOOLS" tlc2.TLC -config limit.cfg -metadir "$(mktemp -d)" -workers 1 -noGenerateSpecTE ClickhouseCommit.tla
+"$JAVA" -XX:+UseParallelGC -cp "$TLA2TOOLS" tlc2.TLC -config limit.cfg -metadir "$(mktemp -d)" -workers 1 ClickhouseCommit.tla
 ```
 
 `verify-conflict-is-definite` shows what the invariant `ConflictImpliesNotCommitted` guards: only code 57 is definite.
