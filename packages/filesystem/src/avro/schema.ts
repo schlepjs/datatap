@@ -1,5 +1,5 @@
 import { formatUtcTimestampMicros } from "@datatap/core/internal";
-import { Predicate } from "effect";
+import { Predicate, Schema } from "effect";
 
 import { AvroError, fail, SHORT, Tap } from "./tap.ts";
 
@@ -114,9 +114,7 @@ const logical = <A>(
   read: Reader<A>,
   node: Node,
   plain: Reader,
-): Reader => {
-  return table.get(node.logicalType)?.(read, node) ?? plain;
-};
+): Reader => table.get(node.logicalType)?.(read, node) ?? plain;
 
 const binary = (read: Reader<Uint8Array>, node: Node) =>
   logical(DECIMALS, read, node, (tap) => base64(read(tap)));
@@ -295,7 +293,7 @@ export const compileRoot = (source: string) => {
 
       return tap.at === body.length ? rows : fail("has a block whose records do not fill it.");
     } catch (error) {
-      return error instanceof AvroError
+      return Schema.is(AvroError)(error)
         ? fail(error.reason, error.hint)
         : fail(
             `holds a value that cannot be read: ${Predicate.isError(error) ? error.message : String(error)}`,
