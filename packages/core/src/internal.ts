@@ -6,7 +6,7 @@ import type { FailureClassification } from "./failure.ts";
 import type { ObservedTable } from "./observed.ts";
 import type { TableSchema } from "./schema/types.ts";
 
-export { compare as compareCursorValues } from "./engine/incremental.ts";
+export { compare as compareCursorValues, cursorMark } from "./engine/incremental.ts";
 export { positionOf } from "./position.ts";
 export {
   DELETED_COLUMN,
