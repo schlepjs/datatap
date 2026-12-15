@@ -38,6 +38,11 @@ export const sqlSourceTables = async (target: SourceTarget, pageSize: number) =>
         primaryKey: "id",
         csv: { numbers: ["id", "customer_id", "total_cents"] },
       }),
+      events: files.files("events", {
+        prefix: "events",
+        write: "merge",
+        primaryKey: "id",
+      }),
     };
   }
 
@@ -51,6 +56,7 @@ export const sqlSourceTables = async (target: SourceTarget, pageSize: number) =>
     const { postgresSource } = await import("datatap/postgres");
 
     return {
+      events: undefined,
       customers: source.table("customers", { write: "replace", primaryKey: "id", pageSize }),
       orders: postgresSource({
         connectionString: target.url,
@@ -65,6 +71,7 @@ export const sqlSourceTables = async (target: SourceTarget, pageSize: number) =>
   }
 
   return {
+    events: undefined,
     customers: source.table("customers", { write: "replace", primaryKey: "id", pageSize }),
     orders: source.table("orders", {
       write: "merge",

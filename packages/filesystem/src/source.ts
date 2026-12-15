@@ -99,7 +99,9 @@ export const filesystemSource = ({ storage }: FilesystemSourceOptions): Filesyst
       const settings = { csv: csvSettings(csv), chunkSize: CHUNK_SIZE };
 
       if (format !== undefined && !Object.hasOwn(DECODERS, format)) {
-        throw new TypeError(`format must be "csv", "jsonl" or "parquet", got ${String(format)}.`);
+        throw new TypeError(
+          `format must be "csv", "jsonl", "parquet" or "avro", got ${String(format)}.`,
+        );
       }
 
       const rows = (wanted: Wanted, drop: number) => {

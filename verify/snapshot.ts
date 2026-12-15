@@ -4,13 +4,12 @@ import { DatabaseSync } from "node:sqlite";
 import { options } from "./options.ts";
 import { quoted as mysqlQuoted, select as mysqlSelect, withConnection } from "./mysql/target.ts";
 import { parseState } from "./report.ts";
+import { keyedById, SNAPSHOT_TABLES } from "./rows/tables.ts";
 import type { Snapshot, StoredState, TableStats } from "./report.ts";
-
-const TABLES = ["customers", "orders", "notes"];
 
 type Cell = string | number | bigint | boolean | null;
 
-const cursorOf = (table: string) => (table === "customers" ? "id" : "updated_at");
+const cursorOf = (table: string) => (keyedById(table) ? "id" : "updated_at");
 
 const statsSql = (table: string, cursor: string) =>
   `SELECT count(*) AS rows, count(DISTINCT id) AS distinct_ids, max(${cursor}) AS max_cursor FROM ${table}`;
@@ -64,7 +63,7 @@ const toStats = (
     maxCursor:
       maxCursor === undefined || maxCursor === null
         ? null
-        : table === "customers"
+        : keyedById(table)
           ? Number(maxCursor)
           : String(maxCursor),
   };
@@ -84,7 +83,7 @@ const statesOf = (
 const snapshotSqlite = (path: string): Snapshot => {
   if (!existsSync(path)) {
     return {
-      tables: Object.fromEntries(TABLES.map((table) => [table, "missing" as const])),
+      tables: Object.fromEntries(SNAPSHOT_TABLES.map((table) => [table, "missing" as const])),
       refunded: [],
       orderIds: [],
       sample: [],
@@ -101,7 +100,7 @@ const snapshotSqlite = (path: string): Snapshot => {
     all("SELECT name FROM sqlite_master WHERE type = 'table'").map((row) => row["name"]),
   );
   const tables = Object.fromEntries(
-    TABLES.map((table) => [
+    SNAPSHOT_TABLES.map((table) => [
       table,
       present.has(table)
         ? toStats(
@@ -155,7 +154,7 @@ const snapshotPostgres = async (connectionString: string, schema: string): Promi
   );
   const tables: Record<string, TableStats | "missing"> = {};
 
-  for (const table of TABLES) {
+  for (const table of SNAPSHOT_TABLES) {
     const qualified = `"${schema}"."${table}"`;
 
     tables[table] = present.has(table)
@@ -225,7 +224,7 @@ const toCell = (value: unknown): Cell =>
 const snapshotDuckdb = async (path: string): Promise<Snapshot> => {
   if (!existsSync(path)) {
     return {
-      tables: Object.fromEntries(TABLES.map((table) => [table, "missing" as const])),
+      tables: Object.fromEntries(SNAPSHOT_TABLES.map((table) => [table, "missing" as const])),
       refunded: [],
       orderIds: [],
       sample: [],
@@ -254,7 +253,7 @@ const snapshotDuckdb = async (path: string): Promise<Snapshot> => {
   );
   const tables: Record<string, TableStats | "missing"> = {};
 
-  for (const table of TABLES) {
+  for (const table of SNAPSHOT_TABLES) {
     const quoted = `"${table}"`;
 
     tables[table] = present.has(table)
@@ -328,12 +327,11 @@ const snapshotMysql = (url: string, database: string): Promise<Snapshot> =>
     );
     const tables: Record<string, TableStats | "missing"> = {};
 
-    for (const table of TABLES) {
+    for (const table of SNAPSHOT_TABLES) {
       const qualified = `${schema}.${mysqlQuoted(table)}`;
-      const cursor =
-        table === "customers"
-          ? "CAST(max(id) AS CHAR)"
-          : "CONCAT(REPLACE(CAST(max(updated_at) AS CHAR), ' ', 'T'), 'Z')";
+      const cursor = keyedById(table)
+        ? "CAST(max(id) AS CHAR)"
+        : "CONCAT(REPLACE(CAST(max(updated_at) AS CHAR), ' ', 'T'), 'Z')";
 
       tables[table] = present.has(table)
         ? toStats(

@@ -1,11 +1,10 @@
 import { parseState } from "../report.ts";
+import { SNAPSHOT_TABLES } from "../rows/tables.ts";
 import type { Snapshot, StoredState } from "../report.ts";
 import { idsOf, statsOf, toStoredRow } from "../rows/stored.ts";
 import type { StoredRow } from "../rows/stored.ts";
 import { openClient } from "./target.ts";
 import type { RedisTarget } from "./target.ts";
-
-const TABLES = ["customers", "orders", "notes"];
 
 export const snapshotRedis = async ({ url, keyPrefix }: RedisTarget): Promise<Snapshot> => {
   const client = await openClient(url).connect();
@@ -13,7 +12,7 @@ export const snapshotRedis = async ({ url, keyPrefix }: RedisTarget): Promise<Sn
 
   try {
     const stored = await Promise.all(
-      TABLES.map(async (table) => {
+      SNAPSHOT_TABLES.map(async (table) => {
         const [state, keys] = await Promise.all([
           client.hGet(`${internal}state:${table}`, "state"),
           client.zRange(`${internal}keys:${table}`, 0, -1),
@@ -53,7 +52,7 @@ export const snapshotRedis = async ({ url, keyPrefix }: RedisTarget): Promise<Sn
 
     return {
       tables: Object.fromEntries(
-        TABLES.map((table) => {
+        SNAPSHOT_TABLES.map((table) => {
           const tableRows = rows.get(table);
 
           return [table, tableRows === undefined ? "missing" : statsOf(table, tableRows)];

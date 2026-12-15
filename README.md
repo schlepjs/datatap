@@ -243,7 +243,7 @@ Set it up once on the server:
 
 ### Files as sources
 
-`filesystemSource` reads a folder of CSV, JSON Lines or Parquet files, on a local directory or in S3, so a folder of exports becomes a table in one call. It takes the same `localDirectory()` and `s3()` storage as the filesystem destination, and `files(name, options)` returns a resource:
+`filesystemSource` reads a folder of CSV, JSON Lines, Parquet or Avro files, on a local directory or in S3, so a folder of exports becomes a table in one call. It takes the same `localDirectory()` and `s3()` storage as the filesystem destination, and `files(name, options)` returns a resource:
 
 ```ts
 import { datatap } from "datatap";
@@ -262,9 +262,10 @@ const orders = exports.files("orders", {
 await datatap({ destination: sqlite({ database }) }).run(orders);
 ```
 
-- `prefix` is passed to the storage's `list`. Each file is read in the format of its extension (`.csv`, `.jsonl`, `.ndjson`, `.parquet`), and other files are skipped, so a `_SUCCESS` file does no harm. Give `format` to read every file under the prefix as one format.
+- `prefix` is passed to the storage's `list`. Each file is read in the format of its extension (`.csv`, `.jsonl`, `.ndjson`, `.parquet`, `.avro`), and other files are skipped, so a `_SUCCESS` file does no harm. Give `format` to read every file under the prefix as one format.
 - A CSV file follows RFC 4180: quoted cells, `""` for a quote, line breaks inside quotes, a byte order mark and a last line without a newline. The first record is the header, or give `csv.header`. An empty cell is `null` and every other cell is text, except the columns in `csv.numbers`, which become numbers (a `bigint` when an integer does not fit in a number). `csv.delimiter` sets another one-character delimiter. A header that names a column twice, a record with more cells than the header, or a quote that never closes, fails the run with an error that names the file and the record.
-- Files are read in chunks, and a Parquet file one row group at a time, so a file does not have to fit in memory.
+- An Avro file is an object container file (not a single message from Kafka or a schema registry) with the `null`, `deflate` or `snappy` codec, and its schema must be a record. A row holds each field as a plain value. `int` and `long` become numbers (a `bigint` when a `long` does not fit in a number), `float` and `double` numbers, `bytes` and `fixed` base64 text, an enum its symbol, and a union the value of the branch that was written. Arrays, maps and nested records become arrays and objects. `timestamp-millis`, `timestamp-micros` and `timestamp-nanos` become UTC text with six fraction digits, `date` becomes `YYYY-MM-DD`, and `decimal` becomes exact text such as `-48.89`. Every other logical type (`uuid`, `time-*`, `local-timestamp-*`, `duration`) is read as its underlying type. A file that is cut short, a block that is damaged, a schema that is not valid, or another codec (such as zstandard) fails the run with an error that names the file. The CRC that follows each snappy block is not checked, and a block of records that hold no bytes (an empty record, or an array of nulls longer than the rest of its block) is rejected.
+- Files are read in chunks, a Parquet file one row group at a time and an Avro file one block at a time, so a file does not have to fit in memory.
 - Every row gets a `_datatap_file_row` column that holds its file's modified time, its key and its row number. Later runs load only the files that are newer than the last one loaded, and a run that fails or hits its `deadline` continues inside the file it stopped in.
 - A file that arrives with a modified time older than the newest file already loaded is not loaded. S3 times have one-second precision, so this includes a file that arrives in the same second as the newest one with a lower key.
 - A file that is overwritten is loaded again in full, so `append` writes its rows twice. Use `merge` with a `primaryKey` for files that are rewritten.

@@ -1,7 +1,9 @@
-import { attemptPromise, run } from "@datatap/core/internal";
-import type { DriverError } from "@datatap/core/internal";
+import { attempt, attemptPromise, DriverError, run } from "@datatap/core/internal";
 import { Effect, Predicate, Stream } from "effect";
-import { parquetMetadataAsync, parquetReadObjects } from "hyparquet";
+import { parquetMetadataAsync, parquetReadObjects, snappyUncompress } from "hyparquet";
+
+import { AvroError, avroSplitter } from "./avro.ts";
+import type { AvroBlock, AvroCodec } from "./avro.ts";
 
 import { cellValue, csvParser } from "./csv.ts";
 import type { CsvRecord } from "./csv.ts";
@@ -13,23 +15,28 @@ import { FileReader } from "./reader.ts";
 
 type Rows = Stream.Stream<object, DriverError | FileReadError, FileReader>;
 
-const textChunks = (file: FileRef, chunkSize: number) =>
+const byteChunks = (file: FileRef, chunkSize: number) =>
   Stream.unwrap(
     Effect.gen(function* () {
       const { range } = yield* FileReader;
-      const decoder = new TextDecoder();
-      const body = Stream.unfold(0, (offset) =>
+
+      return Stream.unfold(0, (offset) =>
         offset >= file.size
           ? Effect.undefined
           : range(file.key, offset, Math.min(offset + chunkSize, file.size)).pipe(
-              Effect.map(
-                (bytes) => [decoder.decode(bytes, { stream: true }), offset + chunkSize] as const,
-              ),
+              Effect.map((bytes) => [bytes, offset + chunkSize] as const),
             ),
       );
+    }),
+  );
+
+const textChunks = (file: FileRef, chunkSize: number) =>
+  Stream.unwrap(
+    Effect.sync(() => {
+      const decoder = new TextDecoder();
 
       return Stream.concat(
-        body,
+        Stream.map(byteChunks(file, chunkSize), (bytes) => decoder.decode(bytes, { stream: true })),
         Stream.suspend(() => Stream.make(decoder.decode())),
       );
     }),
@@ -180,6 +187,83 @@ const parquetRows = (file: FileRef): Rows =>
     }),
   );
 
+const inflate = (data: Uint8Array) =>
+  attemptPromise(
+    async () =>
+      new Uint8Array(
+        await new Response(
+          new Blob([data.slice()]).stream().pipeThrough(new DecompressionStream("deflate-raw")),
+        ).arrayBuffer(),
+      ),
+  );
+
+const SNAPPY_CRC_BYTES = 4;
+
+const snappyInflate = (data: Uint8Array) =>
+  attempt(() => {
+    // shortcut: the CRC32C that follows each snappy block is dropped without being checked, upgrade when a damaged file must be told apart from a valid one
+    const compressed = data.subarray(0, Math.max(0, data.length - SNAPPY_CRC_BYTES));
+    let length = 0;
+    let scale = 1;
+
+    for (const byte of compressed) {
+      length += (byte & 0x7f) * scale;
+      scale *= 128;
+
+      if ((byte & 0x80) === 0) {
+        break;
+      }
+    }
+
+    const output = new Uint8Array(length);
+    snappyUncompress(compressed, output);
+
+    return output;
+  });
+
+const INFLATE: Readonly<
+  Record<AvroCodec, (data: Uint8Array) => Effect.Effect<Uint8Array, DriverError>>
+> = {
+  null: Effect.succeed,
+  deflate: inflate,
+  snappy: snappyInflate,
+};
+
+const avroRows = (file: FileRef, { chunkSize }: DecodeSettings): Rows =>
+  Stream.unwrap(
+    Effect.sync(() => {
+      const splitter = avroSplitter();
+
+      const guard = <A>(run: () => A) =>
+        Effect.try({
+          try: run,
+          catch: (cause) =>
+            cause instanceof AvroError
+              ? dataFault(file, `${file.location} ${cause.reason}`, cause.hint)
+              : new DriverError({ cause }),
+        });
+
+      const decode = ({ count, body, header }: AvroBlock) =>
+        INFLATE[header.codec](body).pipe(
+          Effect.mapError(() =>
+            dataFault(
+              file,
+              `${file.location} has a block that its ${header.codec} codec cannot decompress.`,
+              "The file is damaged, or its header names the wrong codec.",
+            ),
+          ),
+          Effect.flatMap((inflated) => guard(() => header.rows(inflated, count))),
+        );
+
+      return Stream.concat(
+        Stream.mapEffect(byteChunks(file, chunkSize), (chunk) =>
+          guard(() => splitter.write(chunk)),
+        ),
+        Stream.fromEffect(guard(() => splitter.end()).pipe(Effect.as([]))),
+      ).pipe(Stream.flattenIterable, Stream.mapEffect(decode), Stream.flattenIterable);
+    }),
+  );
+
 export const DECODERS: Readonly<
   Record<SourceFormat, (file: FileRef, settings: DecodeSettings) => Rows>
-> = { csv: csvRows, jsonl: jsonlRows, parquet: parquetRows };
+> = { csv: csvRows, jsonl: jsonlRows, parquet: parquetRows, avro: avroRows };

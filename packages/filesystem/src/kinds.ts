@@ -1,6 +1,6 @@
 import { FileReadError } from "./errors.ts";
 
-export type SourceFormat = "csv" | "jsonl" | "parquet";
+export type SourceFormat = "csv" | "jsonl" | "parquet" | "avro";
 
 export interface FileRef {
   readonly key: string;
@@ -36,6 +36,7 @@ const EXTENSIONS: ReadonlyArray<readonly [string, SourceFormat]> = [
   [".jsonl", "jsonl"],
   [".ndjson", "jsonl"],
   [".parquet", "parquet"],
+  [".avro", "avro"],
 ];
 
 export const formatOf = (key: string): SourceFormat | undefined => {

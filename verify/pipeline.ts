@@ -103,14 +103,16 @@ const sqlResources = async (target: SourceTarget): Promise<ReadonlyArray<Resourc
     return discoveredTables(target);
   }
 
-  const { customers, orders } = await sqlSourceTables(
+  const { customers, orders, events } = await sqlSourceTables(
     target,
     integer("page-size", options["page-size"]),
   );
 
-  return [customers, options["no-checkpoints"] ? withoutCheckpoints(orders) : orders].filter(
-    (resource) => options.only === undefined || resource.name === options.only,
-  );
+  return [
+    customers,
+    options["no-checkpoints"] ? withoutCheckpoints(orders) : orders,
+    ...(events === undefined ? [] : [events]),
+  ].filter((resource) => options.only === undefined || resource.name === options.only);
 };
 
 const run = async () => {

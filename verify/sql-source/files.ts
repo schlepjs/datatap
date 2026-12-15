@@ -1,4 +1,5 @@
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -7,6 +8,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { customers, order } from "../shop.fixture.ts";
 
@@ -19,6 +21,10 @@ const GROWN_FILE = Date.parse("2026-09-01T00:00:00Z");
 const HOUR = 3_600_000;
 
 const ORDERS_PER_FILE = 50;
+
+export const EVENT_ROWS = 40;
+
+const EVENTS_FIXTURE = fileURLToPath(new URL("./fixtures/events.avro", import.meta.url));
 
 const cell = (value: string | number) =>
   /[",\n]/.test(String(value)) ? `"${String(value).replaceAll('"', '""')}"` : String(value);
@@ -56,6 +62,9 @@ const dataLines = (directory: string, name: string) =>
 
 export const fileRowCounts = (directory: string) => ({
   customers: dataLines(directory, "customers.csv").length,
+  events: readFileSync(join(directory, "events.avro")).equals(readFileSync(EVENTS_FIXTURE))
+    ? EVENT_ROWS
+    : -1,
   orders: ordersFiles(directory).reduce(
     (total, name) => total + dataLines(directory, name).length,
     0,
@@ -83,6 +92,8 @@ export const seedFiles = (directory: string, total: number, touched: number, gro
       ],
       FIRST_FILE,
     );
+    copyFileSync(EVENTS_FIXTURE, join(directory, "events.avro"));
+    utimesSync(join(directory, "events.avro"), new Date(FIRST_FILE), new Date(FIRST_FILE));
 
     for (let file = 1; file * ORDERS_PER_FILE - ORDERS_PER_FILE < total; file += 1) {
       const first = (file - 1) * ORDERS_PER_FILE + 1;

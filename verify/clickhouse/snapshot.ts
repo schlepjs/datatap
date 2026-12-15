@@ -3,12 +3,12 @@ import type { ClickHouseClient } from "@clickhouse/client";
 
 import { isString, read } from "../read.ts";
 import { parseState } from "../report.ts";
+import { keyedById, SNAPSHOT_TABLES } from "../rows/tables.ts";
 import type { Snapshot, StoredState, TableStats } from "../report.ts";
 import { quoted, select } from "./query.ts";
 import { databaseUrl } from "./target.ts";
 import type { ClickhouseTarget } from "./target.ts";
 
-const TABLES = ["customers", "orders", "notes"];
 const STATE_PREFIX = "_datatap_state__";
 const STAGE_PREFIX = "_datatap_stage__";
 
@@ -54,7 +54,7 @@ const statsOf = async (
   pendingStage: string | undefined,
 ): Promise<TableStats> => {
   const source = `${quoted(table)}${merges ? " FINAL" : ""}`;
-  const cursor = table === "customers" ? "id" : "updated_at";
+  const cursor = keyedById(table) ? "id" : "updated_at";
   const counted = (
     await select(
       client,
@@ -85,7 +85,7 @@ const statsOf = async (
     maxCursor:
       maxCursor === undefined || maxCursor === "" || maxCursor === "0"
         ? null
-        : table === "customers"
+        : keyedById(table)
           ? Number(maxCursor)
           : maxCursor,
   };
@@ -135,7 +135,7 @@ export const snapshotClickhouse = async (target: ClickhouseTarget): Promise<Snap
     }));
     const byName = new Map(objects.map((object) => [object.name, object]));
     const markers = new Map(
-      TABLES.flatMap((table) => {
+      SNAPSHOT_TABLES.flatMap((table) => {
         const latest = objects
           .flatMap((object) => {
             const marker = markerOf(table, object.name, object.comment);
@@ -151,7 +151,7 @@ export const snapshotClickhouse = async (target: ClickhouseTarget): Promise<Snap
     const merges = (table: string) => byName.get(table)?.engine.startsWith("Replacing") === true;
     const tables: Record<string, TableStats | "missing"> = {};
 
-    for (const table of TABLES) {
+    for (const table of SNAPSHOT_TABLES) {
       const pendingStage = markers.get(table)?.pendingStage;
 
       tables[table] = byName.has(table)
@@ -168,7 +168,7 @@ export const snapshotClickhouse = async (target: ClickhouseTarget): Promise<Snap
       [...markers].map(([table, marker]) => [table, parseState(marker.state)]),
     );
     const known = new Set([
-      ...TABLES,
+      ...SNAPSHOT_TABLES,
       ...objects.filter((object) => object.name.startsWith(STATE_PREFIX)).map(({ name }) => name),
       ...stages.map(({ name }) => name),
     ]);
@@ -182,7 +182,7 @@ export const snapshotClickhouse = async (target: ClickhouseTarget): Promise<Snap
       ...objects.filter(({ name }) => !known.has(name)).map(({ name }) => `unknown:${name}`),
     ];
 
-    for (const table of TABLES) {
+    for (const table of SNAPSHOT_TABLES) {
       const stats = tables[table];
       const stored = states[table];
 
