@@ -1,4 +1,4 @@
-import { Effect, Predicate, Stream } from "effect";
+import { Cause, Effect, Predicate, Stream } from "effect";
 
 import { DataError, ExtractError, TableTakenOver } from "../errors.ts";
 import { classifyCause, describeCause } from "../failure.ts";
@@ -9,13 +9,6 @@ import type { CursorTracker } from "./incremental.ts";
 
 const isPage = (item: unknown): item is ReadonlyArray<unknown> => Array.isArray(item);
 
-async function* fromSyncIterable(items: Iterable<object>) {
-  yield* items;
-}
-
-const toAsyncIterable = (items: ResourceItems): AsyncIterable<object> =>
-  Symbol.asyncIterator in items ? items : fromSyncIterable(items);
-
 const extractError = (resource: Resource, cause: unknown) =>
   new ExtractError({
     resource: resource.name,
@@ -23,6 +16,54 @@ const extractError = (resource: Resource, cause: unknown) =>
     ...classifyCause(cause),
     cause,
   });
+
+const fromSyncIterable = (resource: Resource, items: Iterable<object>) =>
+  Stream.fromPull(
+    Effect.suspend(() => {
+      let finished = false;
+
+      return Effect.acquireRelease(
+        Effect.try({
+          try: () => items[Symbol.iterator](),
+          catch: (cause) => extractError(resource, cause),
+        }),
+        (opened) =>
+          finished
+            ? Effect.void
+            : Effect.try({
+                try: () => opened.return?.(),
+                catch: (cause) => extractError(resource, cause),
+              }).pipe(
+                Effect.ignore({
+                  log: "Warn",
+                  message: `Closing the iterator of resource "${resource.name}" failed`,
+                }),
+              ),
+      ).pipe(
+        Effect.map((iterator) =>
+          Effect.try({
+            try: () => iterator.next(),
+            catch: (cause) => extractError(resource, cause),
+          }).pipe(
+            Effect.flatMap((step) => {
+              if (step.done) {
+                finished = true;
+
+                return Cause.done();
+              }
+
+              return Effect.succeed([step.value]);
+            }),
+          ),
+        ),
+      );
+    }),
+  );
+
+const itemsStream = (resource: Resource, items: ResourceItems) =>
+  Symbol.asyncIterator in items
+    ? Stream.fromAsyncIterable(items, (cause) => extractError(resource, cause))
+    : fromSyncIterable(resource, items);
 
 export const extractItems = (resource: Resource, context: Omit<ResourceContext, "signal">) =>
   Stream.unwrap(
@@ -33,13 +74,7 @@ export const extractItems = (resource: Resource, context: Omit<ResourceContext, 
         try: () => resource.load({ ...context, signal: controller.signal }),
         catch: (cause) => extractError(resource, cause),
       }).pipe(
-        Effect.flatMap((items) =>
-          Stream.toPull(
-            Stream.fromAsyncIterable(toAsyncIterable(items), (cause) =>
-              extractError(resource, cause),
-            ),
-          ),
-        ),
+        Effect.flatMap((items) => Stream.toPull(itemsStream(resource, items))),
         Effect.onError(() => abort),
       );
 

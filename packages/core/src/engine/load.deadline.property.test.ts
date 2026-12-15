@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Clock, Effect, Layer, Schema } from "effect";
+import { Clock, Effect, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import {
@@ -47,14 +47,12 @@ const runWithin = Effect.fnUntraced(function* (
     },
     resources,
   ).pipe(
-    Effect.provide(
-      Layer.mergeAll(
-        DestinationClient.layer(destination),
-        Progress.layer((event) => {
-          options.events?.push(event);
-        }),
-      ),
-    ),
+    Effect.provide([
+      DestinationClient.layer(destination),
+      Progress.layer((event) => {
+        options.events?.push(event);
+      }),
+    ]),
   );
 });
 

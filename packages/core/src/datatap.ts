@@ -1,4 +1,4 @@
-import { Clock, Effect, Layer } from "effect";
+import { Clock, Effect } from "effect";
 
 import type { Destination } from "./destination.ts";
 import { DestinationClient } from "./engine/client.ts";
@@ -52,7 +52,6 @@ export const datatap = (options: DatatapOptions): Datatap => {
       }
 
       const resources = "load" in target ? [target] : target;
-      const services = Layer.mergeAll(destination, Progress.layer(runOptions?.onProgress));
       const signal = runOptions?.signal ?? new AbortController().signal;
       const program = Effect.gen(function* () {
         const loadId = yield* makeLoadId;
@@ -67,7 +66,7 @@ export const datatap = (options: DatatapOptions): Datatap => {
         };
 
         return yield* runResources(context, resources).pipe(
-          Effect.provide(services),
+          Effect.provide([destination, Progress.layer(runOptions?.onProgress)]),
           Effect.mapError((error) =>
             error._tag === "RunError" ? error : runFailed(context, resources, [], error, undefined),
           ),

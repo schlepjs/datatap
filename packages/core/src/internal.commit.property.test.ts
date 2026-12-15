@@ -47,7 +47,7 @@ const commitWithSignal = async ({ interruptible, signalAt }: Scenario) => {
         ),
       );
     },
-    { discard: true },
+    { concurrency: 1, discard: true },
   );
   const connection = await fromEffect(
     "driver",

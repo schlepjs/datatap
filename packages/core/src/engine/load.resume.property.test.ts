@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Clock, Effect, Layer, Schema } from "effect";
+import { Clock, Effect, Schema } from "effect";
 
 import { positional, shapedResource } from "../checkpoint.test-utils.ts";
 import type { Source } from "../checkpoint.test-utils.ts";
@@ -70,11 +70,7 @@ describe("a run that resumes another run's progress", () => {
             signal,
           },
           [source],
-        ).pipe(
-          Effect.provide(
-            Layer.mergeAll(DestinationClient.layer(destination), Progress.layer(undefined)),
-          ),
-        );
+        ).pipe(Effect.provide([DestinationClient.layer(destination), Progress.layer(undefined)]));
 
         expect(seen).toStrictEqual([
           restart

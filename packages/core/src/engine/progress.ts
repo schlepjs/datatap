@@ -24,7 +24,7 @@ export type ProgressEvent =
 export class Progress extends Context.Service<
   Progress,
   { readonly report: (event: ProgressEvent) => Effect.Effect<void> }
->()("@datatap/core/engine/Progress") {
+>()("@datatap/core/engine/progress") {
   static readonly layer = (onProgress: ((event: ProgressEvent) => void) | undefined) =>
     Layer.succeed(Progress)(
       Progress.of({

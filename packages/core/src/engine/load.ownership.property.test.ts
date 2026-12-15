@@ -123,7 +123,7 @@ describe("a run that no longer owns its table", () => {
         const destination = memory();
         const { written, layer } = overtaken(destination, transactionNumber, mode);
         const run = yield* runResources(yield* context(shape.batchSize), [source]).pipe(
-          Effect.provide(Layer.mergeAll(layer, Progress.layer(undefined))),
+          Effect.provide([layer, Progress.layer(undefined)]),
         );
         const stillOwned = transactionNumber === 1 && mode === "drop";
         const committed = transactionNumber === 1 ? 0 : (totals[transactionNumber - 2] ?? 0);
