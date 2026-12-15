@@ -47,7 +47,7 @@ describe("the MySQL dialect", () => {
   );
 
   it.prop(
-    "stores the first day of year 1 as the UTC DATETIME(6) of its instant, even when the offset puts that instant in year 0",
+    "stores the first day of year 1 as the UTC DATETIME(6) of its instant, and leaves the text as it is when the offset puts that instant in year 0",
     [
       intBetween(0, SECONDS_PER_DAY - 1),
       intBetween(0, LARGEST_OFFSET_MINUTES),
@@ -58,10 +58,10 @@ describe("the MySQL dialect", () => {
       const fraction = String(micros).padStart(6, "0");
       const zone = `+${twoDigits(Math.floor(offsetMinutes / 60))}:${twoDigits(offsetMinutes % 60)}`;
 
-      expect(datetimeOf(`0001-01-01T${clockOf(second)}.${fraction}${zone}`)).toBe(
-        utcSecond >= 0
-          ? `0001-01-01 ${clockOf(utcSecond)}.${fraction}`
-          : `0000-12-31 ${clockOf(SECONDS_PER_DAY + utcSecond)}.${fraction}`,
+      const text = `0001-01-01T${clockOf(second)}.${fraction}${zone}`;
+
+      expect(datetimeOf(text)).toBe(
+        utcSecond >= 0 ? `0001-01-01 ${clockOf(utcSecond)}.${fraction}` : text,
       );
     },
   );

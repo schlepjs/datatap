@@ -84,6 +84,7 @@ export const describeEdgeMoment = (moment: typeof EdgeMoment.Type) => {
   const isTimestamp =
     moment.localSeconds >= FIRST_SECOND_OF_YEAR_1 &&
     Math.abs(moment.offsetMinutes) <= LARGEST_OFFSET_MINUTES &&
+    utcSeconds >= FIRST_SECOND_OF_YEAR_1 &&
     utcSeconds < FIRST_SECOND_OF_YEAR_10000;
 
   return {

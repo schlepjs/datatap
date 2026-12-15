@@ -6,26 +6,8 @@ import { identifier, quote } from "./identifiers.ts";
 
 const UTC_TIMESTAMP = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2}\.\d{6})Z$/;
 
-const YEAR_ONE = /^0001/;
-
-const gregorianCycleLater = (value: string) => value.replace(YEAR_ONE, "0401");
-
-const YEAR_ZERO_AFTER_A_CYCLE = "0400";
-
-const instantInYearZero = (value: string) => {
-  const cycled = toUtcTimestamp(gregorianCycleLater(value));
-
-  return cycled.startsWith(YEAR_ZERO_AFTER_A_CYCLE) ? `0000${cycled.slice(4)}` : value;
-};
-
 export const datetimeOf = (value: string) => {
-  const utc = toUtcTimestamp(value);
-
-  if (utc !== value) {
-    return `${utc.slice(0, 10)} ${utc.slice(11, 26)}`;
-  }
-
-  const match = UTC_TIMESTAMP.exec(instantInYearZero(value));
+  const match = UTC_TIMESTAMP.exec(toUtcTimestamp(value));
 
   return match === null ? value : `${match[1]} ${match[2]}`;
 };
