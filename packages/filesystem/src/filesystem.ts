@@ -87,12 +87,15 @@ const conflictIfChanged = Effect.fnUntraced(function* (
   return yield* error;
 });
 
+const encodeStateObject = (state: string, files: ReadonlyArray<StoredFile>) =>
+  text.encode(JSON.stringify({ version: 2, state, files }));
+
 const removeFiles = (storage: Storage, keys: ReadonlyArray<string>, message: string) =>
   Effect.forEach(
     keys,
     (key) =>
       attemptPromise(() => storage.delete(key)).pipe(Effect.ignore({ log: "Warn", message })),
-    { discard: true },
+    { concurrency: 1, discard: true },
   );
 
 const fileName = (table: string, loadId: string | undefined, format: string) =>
@@ -111,8 +114,9 @@ const removeOrphans = Effect.fnUntraced(
   function* (storage: Storage, table: string, minAgeMs: number) {
     const cutoff = (yield* Clock.currentTimeMillis) - minAgeMs;
     const prefix = `${table}/`;
-    const [tableObjects, temporaryObjects] = yield* attemptPromise(() =>
-      Promise.all([listAll(storage.list(prefix)), listAll(storage.list(TEMPORARY_PREFIX))]),
+    const [tableObjects, temporaryObjects] = yield* Effect.all(
+      [listAll(storage.list(prefix)), listAll(storage.list(TEMPORARY_PREFIX))],
+      { concurrency: 2 },
     );
     const current = yield* loadState(storage, table);
     const kept = new Set(current.files.map((file) => file.key));
@@ -168,7 +172,7 @@ const transaction = (storage: Storage, options: FilesystemOptions): EffectTransa
 
     entry.open = undefined;
     entry.files.push(file);
-    const footer = yield* attemptPromise(() => file.encoder.finish());
+    const footer = yield* file.encoder.finish;
     yield* attemptPromise(() => file.upload.part(footer));
     file.size += footer.length;
   });
@@ -202,7 +206,7 @@ const transaction = (storage: Storage, options: FilesystemOptions): EffectTransa
 
     const file = entry.open ?? (yield* openFile(table, entry));
     entry.open = file;
-    const bytes = yield* attemptPromise(() => file.encoder.encode(table, rows));
+    const bytes = yield* file.encoder.encode(table, rows);
     yield* attemptPromise(() => file.upload.part(bytes));
     const firstRow = file.rows;
     file.size += bytes.length;
@@ -236,7 +240,7 @@ const transaction = (storage: Storage, options: FilesystemOptions): EffectTransa
   const runKeys = () => [...pendingFiles().map((file) => file.key), ...rewrites];
 
   const completeFiles = Effect.fnUntraced(function* () {
-    yield* Effect.forEach([...tables.values()], closeFile, { discard: true });
+    yield* Effect.forEach([...tables.values()], closeFile, { concurrency: 1, discard: true });
 
     for (const file of pendingFiles()) {
       yield* attemptPromise(() => file.upload.complete());
@@ -254,10 +258,8 @@ const transaction = (storage: Storage, options: FilesystemOptions): EffectTransa
     const key = yield* fileName(table, entry.loadId, extension);
     const upload = yield* attemptPromise(() => storage.upload(key));
     rewrites.push(key);
-    yield* attemptPromise(async () => {
-      await upload.part(bytes);
-      await upload.complete();
-    }).pipe(
+    yield* attemptPromise(() => upload.part(bytes)).pipe(
+      Effect.andThen(attemptPromise(() => upload.complete())),
       Effect.tapError(() =>
         attemptPromise(() => upload.abort()).pipe(
           Effect.ignore({ log: "Warn", message: "Could not abort an upload" }),
@@ -276,15 +278,13 @@ const transaction = (storage: Storage, options: FilesystemOptions): EffectTransa
     file: StoredFile,
     isNew: boolean,
   ) {
-    const losers = isNew
-      ? merge.lostRows(file.key)
-      : yield* attemptPromise(() => merge.losers(storage, file));
+    const losers = isNew ? merge.lostRows(file.key) : yield* merge.losers(storage, file);
 
     if (losers.size === 0) {
       return { kept: [file], obsolete: [] };
     }
 
-    const bytes = yield* attemptPromise(() => merge.rewrite(storage, file, losers));
+    const bytes = yield* merge.rewrite(storage, file, losers);
     const kept = bytes === undefined ? [] : [yield* storeRewrite(table, entry, file, bytes)];
 
     return { kept, obsolete: [file.key] };
@@ -361,7 +361,7 @@ const transaction = (storage: Storage, options: FilesystemOptions): EffectTransa
     base: LoadedState,
     manifest: Manifest,
   ) {
-    const body = text.encode(JSON.stringify({ version: 2, state, files: manifest.files }));
+    const body = encodeStateObject(state, manifest.files);
 
     yield* attemptPromise(() =>
       storage.write(stateKey(table), body, { ifVersion: base.version }),
@@ -442,7 +442,7 @@ const transaction = (storage: Storage, options: FilesystemOptions): EffectTransa
             : attemptPromise(() => file.upload.abort()).pipe(
                 Effect.ignore({ log: "Warn", message: "Could not abort an upload" }),
               ),
-        { discard: true },
+        { concurrency: 1, discard: true },
       ),
     ),
   };

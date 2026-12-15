@@ -1,5 +1,6 @@
 import type { ColumnSchema, Row, TableSchema } from "@datatap/core";
-import { Predicate, Schema } from "effect";
+import { attempt, attemptPromise } from "@datatap/core/internal";
+import { Effect, Predicate, Schema } from "effect";
 import { parquetMetadataAsync, parquetQuery, parquetReadObjects, rowIndex } from "hyparquet";
 import type { AsyncBuffer, ParquetQueryFilter } from "hyparquet";
 import { ByteWriter, ParquetWriter } from "hyparquet-writer";
@@ -79,31 +80,37 @@ export const keyIndex = (table: TableSchema, bloomFilter: boolean) => {
   const keyOf = (valueOf: (column: ColumnSchema) => StoredValue) =>
     columns.map((column) => keyPart(valueOf(column))).join(",");
 
-  const parquetLosers = async (file: AsyncBuffer) => {
-    const metadata = await parquetMetadataAsync(file, { parsers });
+  const parquetLosers = Effect.fnUntraced(function* (file: AsyncBuffer) {
+    const metadata = yield* attemptPromise(() => parquetMetadataAsync(file, { parsers }));
     const filter: ParquetQueryFilter = {
       $and: seen.map(({ column, values }) => ({ [column.name]: { $in: [...values] } })),
     };
-    const matches = await parquetQuery({
-      file,
-      metadata,
-      parsers,
-      filter,
-      columns: [...names],
-      includeRowIndex: true,
-      useBloomFilters: true,
-    });
-
-    return new Set(
-      matches.flatMap((match) => {
-        const row = match[rowIndex];
-
-        return row !== undefined && latest.has(keyOf((column) => parsedValue(match[column.name])))
-          ? [row]
-          : [];
+    const matches = yield* attemptPromise(() =>
+      parquetQuery({
+        file,
+        metadata,
+        parsers,
+        filter,
+        columns: [...names],
+        includeRowIndex: true,
+        useBloomFilters: true,
       }),
     );
-  };
+
+    return yield* attempt(
+      () =>
+        new Set(
+          matches.flatMap((match) => {
+            const row = match[rowIndex];
+
+            return row !== undefined &&
+              latest.has(keyOf((column) => parsedValue(match[column.name])))
+              ? [row]
+              : [];
+          }),
+        ),
+    );
+  });
 
   const jsonLinesLosers = (body: Uint8Array) =>
     new Set(
@@ -121,9 +128,12 @@ export const keyIndex = (table: TableSchema, bloomFilter: boolean) => {
       }),
     );
 
-  const rewriteParquet = async (file: AsyncBuffer, losers: ReadonlySet<number>) => {
-    const metadata = await parquetMetadataAsync(file, { parsers });
-    const rows = await parquetReadObjects({ file, metadata, parsers });
+  const rewriteParquet = Effect.fnUntraced(function* (
+    file: AsyncBuffer,
+    losers: ReadonlySet<number>,
+  ) {
+    const metadata = yield* attemptPromise(() => parquetMetadataAsync(file, { parsers }));
+    const rows = yield* attemptPromise(() => parquetReadObjects({ file, metadata, parsers }));
     const kept = rows.filter((_row, position) => !losers.has(position));
 
     if (kept.length === 0) {
@@ -132,17 +142,19 @@ export const keyIndex = (table: TableSchema, bloomFilter: boolean) => {
 
     const writer = new ByteWriter();
     const parquet = new ParquetWriter({ writer, schema: metadata.schema });
-    await parquet.write({
-      columnData: metadata.schema.slice(1).map((element) => ({
+    const columnData = yield* attempt(() =>
+      metadata.schema.slice(1).map((element) => ({
         name: element.name,
         data: kept.map((row) => parsedValue(row[element.name])),
         bloomFilter: bloomFilter && names.has(element.name),
       })),
-    });
-    await parquet.finish();
+    );
+
+    yield* attemptPromise(() => Promise.resolve(parquet.write({ columnData })));
+    yield* attemptPromise(() => Promise.resolve(parquet.finish()));
 
     return writer.getBytes().slice();
-  };
+  });
 
   const record = (
     rows: ReadonlyArray<Row>,
@@ -171,14 +183,18 @@ export const keyIndex = (table: TableSchema, bloomFilter: boolean) => {
       record(rows, (offset) => ({ file, row: firstRow + offset })),
     remove: (keys: ReadonlyArray<Row>) => record(keys, () => undefined),
     lostRows: (file: string): ReadonlySet<number> => lost.get(file) ?? new Set(),
-    losers: async (storage: Storage, file: StoredFile) =>
+    losers: (storage: Storage, file: StoredFile) =>
       file.key.endsWith(".parquet")
         ? parquetLosers(bufferOf(storage, file))
-        : jsonLinesLosers(await storage.readRange(file.key, 0, file.size)),
-    rewrite: async (storage: Storage, file: StoredFile, losers: ReadonlySet<number>) =>
+        : attemptPromise(() => storage.readRange(file.key, 0, file.size)).pipe(
+            Effect.flatMap((body) => attempt(() => jsonLinesLosers(body))),
+          ),
+    rewrite: (storage: Storage, file: StoredFile, losers: ReadonlySet<number>) =>
       file.key.endsWith(".parquet")
         ? rewriteParquet(bufferOf(storage, file), losers)
-        : rewriteJsonLines(await storage.readRange(file.key, 0, file.size), losers),
+        : attemptPromise(() => storage.readRange(file.key, 0, file.size)).pipe(
+            Effect.flatMap((body) => attempt(() => rewriteJsonLines(body, losers))),
+          ),
   };
 };
 

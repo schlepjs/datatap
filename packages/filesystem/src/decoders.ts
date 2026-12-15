@@ -107,6 +107,12 @@ const csvRows = (file: FileRef, { csv, chunkSize }: DecodeSettings): Rows =>
     }),
   );
 
+const parseJsonObject = (text: string): object | undefined => {
+  const value: unknown = JSON.parse(text, safeIntegers);
+
+  return Predicate.isObject(value) ? value : undefined;
+};
+
 const jsonlRows = (file: FileRef, { chunkSize }: DecodeSettings): Rows =>
   Stream.unwrap(
     Effect.sync(() => {
@@ -124,11 +130,7 @@ const jsonlRows = (file: FileRef, { chunkSize }: DecodeSettings): Rows =>
           }
 
           const parsed = yield* Effect.try({
-            try: () => {
-              const value: unknown = JSON.parse(text, safeIntegers);
-
-              return Predicate.isObject(value) ? value : undefined;
-            },
+            try: () => parseJsonObject(text),
             catch: (cause) =>
               dataFault(
                 file,

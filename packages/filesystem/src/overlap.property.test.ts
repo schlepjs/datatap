@@ -7,7 +7,7 @@ import { BACKENDS } from "./backends.test-utils.ts";
 import { filesystem } from "./filesystem.ts";
 import { manifestOf, readTable } from "./filesystem.test-utils.ts";
 import { outcome, signalingClaim } from "./overlap.test-utils.ts";
-import { listAll } from "./storage.ts";
+import { listAll } from "./storage.test-utils.ts";
 import type { Storage } from "./storage.ts";
 
 const Item = Schema.Struct({

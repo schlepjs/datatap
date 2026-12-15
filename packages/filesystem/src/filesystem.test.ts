@@ -4,13 +4,17 @@ import { mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync, mkdirSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parquetMetadataAsync, parquetReadObjects } from "hyparquet";
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { DriverError } from "@datatap/core/internal";
+import { Effect } from "effect";
+import { describe, expect, it } from "@effect/vitest";
+import { afterEach, beforeEach } from "vite-plus/test";
 
 import type { FileFormat } from "./encoding.ts";
 import { filesystem } from "./filesystem.ts";
 import { committedFiles } from "./state.ts";
 import { manifestOf, readFirstFile, readTable } from "./filesystem.test-utils.ts";
 import { localDirectory } from "./local-directory.ts";
+import { listAll } from "./storage.ts";
 import type { Storage } from "./storage.ts";
 
 let directory: string;
@@ -978,4 +982,21 @@ describe("committedFiles", () => {
       })),
     );
   });
+});
+
+describe("listAll", () => {
+  it.effect("wraps a failing async iterable into a DriverError with the cause", () =>
+    Effect.gen(function* () {
+      const cause = new Error("listing failed");
+      const broken: AsyncIterable<never> = {
+        [Symbol.asyncIterator]: () => ({
+          next: () => Promise.reject(cause),
+        }),
+      };
+      const failure = yield* Effect.flip(listAll(broken));
+
+      expect(failure).toBeInstanceOf(DriverError);
+      expect(failure.cause).toBe(cause);
+    }),
+  );
 });

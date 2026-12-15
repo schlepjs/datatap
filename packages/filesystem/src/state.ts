@@ -63,13 +63,16 @@ export const loadState = Effect.fnUntraced(function* (storage: Storage, table: s
   return loaded;
 });
 
-export const committedFiles = async (
+export const committedFiles = (
   storage: Storage,
   table: string,
-): Promise<ReadonlyArray<CommittedFile> | undefined> => {
-  const loaded = await run(loadState(storage, table));
-
-  return loaded.version === null
-    ? undefined
-    : loaded.files.map((file) => ({ key: file.key, location: storage.locate(file.key) }));
-};
+): Promise<ReadonlyArray<CommittedFile> | undefined> =>
+  run(
+    loadState(storage, table).pipe(
+      Effect.map((loaded) =>
+        loaded.version === null
+          ? undefined
+          : loaded.files.map((file) => ({ key: file.key, location: storage.locate(file.key) })),
+      ),
+    ),
+  );
