@@ -1,6 +1,7 @@
 import { types } from "node:util";
 
 import { isString, read } from "../read.ts";
+import { keyedById } from "./tables.ts";
 import type { TableStats } from "../report.ts";
 
 export interface StoredRow {
@@ -71,7 +72,7 @@ export const statsOf = (table: string, rows: ReadonlyArray<StoredRow>): TableSta
 
     return counts;
   }, {}),
-  maxCursor: latest(rows.map((row) => (table === "customers" ? row.id : row.updatedAt))),
+  maxCursor: latest(rows.map((row) => (keyedById(table) ? row.id : row.updatedAt))),
 });
 
 export const idsOf = (rows: ReadonlyArray<StoredRow>) =>

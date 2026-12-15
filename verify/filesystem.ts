@@ -6,6 +6,7 @@ import { join, relative } from "node:path";
 
 import { isString, read } from "./read.ts";
 import { parseState } from "./report.ts";
+import { SNAPSHOT_TABLES } from "./rows/tables.ts";
 import type { Snapshot, StoredState } from "./report.ts";
 import { idsOf, statsOf, toStoredRow } from "./rows/stored.ts";
 import type { StoredRow } from "./rows/stored.ts";
@@ -21,7 +22,6 @@ interface TargetOptions {
 }
 
 const stateKey = (table: string) => `_datatap/${table}.json`;
-const TABLES = ["customers", "orders", "notes"];
 
 export const filesystemTarget = (options: TargetOptions): FilesystemTarget | undefined => {
   if (options.filesystem !== undefined) {
@@ -160,7 +160,7 @@ export const snapshotFilesystem = async (target: FilesystemTarget): Promise<Snap
   const manifests = new Map(
     (
       await Promise.all(
-        TABLES.map(async (table) => {
+        SNAPSHOT_TABLES.map(async (table) => {
           const stored = await storage.read(stateKey(table));
 
           return stored === undefined
@@ -193,7 +193,7 @@ export const snapshotFilesystem = async (target: FilesystemTarget): Promise<Snap
 
   return {
     tables: Object.fromEntries(
-      TABLES.map((table) => {
+      SNAPSHOT_TABLES.map((table) => {
         const tableRows = rows.get(table);
 
         return [table, tableRows === undefined ? "missing" : statsOf(table, tableRows)];
