@@ -132,6 +132,8 @@ const tlc = (tools, dir, model, config, variant, workers) =>
       tools.java,
       [
         "-XX:+UseParallelGC",
+        // TLC unpacks its standard modules into java.io.tmpdir, so parallel runs sharing it read each other's half-written files.
+        `-Djava.io.tmpdir=${work}`,
         "-cp",
         tools.jar,
         "tlc2.TLC",
