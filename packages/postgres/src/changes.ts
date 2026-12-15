@@ -1,6 +1,6 @@
-import { resource as coreResource } from "@datatap/core";
+import { position, resource as coreResource } from "@datatap/core";
 import type { Resource, ResourceContext, ResourceItems } from "@datatap/core";
-import { positionOf } from "@datatap/core/internal";
+import { cursorMark, positionOf } from "@datatap/core/internal";
 import { SqlReadError } from "@datatap/sql";
 import type { SourceRow, SqlSource } from "@datatap/sql";
 import { Context, Effect, Layer, Predicate, Schema, Stream } from "effect";
@@ -34,8 +34,6 @@ const itemsOf = (items: ResourceItems) =>
   Symbol.asyncIterator in items
     ? Stream.fromAsyncIterable(items, (cause) => cause)
     : Stream.fromIterable(items);
-
-const isRow = <Item>(item: Item): item is Item & SourceRow => positionOf(item) === undefined;
 
 export const changesResource = (
   base: SqlSource,
@@ -113,6 +111,11 @@ export const changesResource = (
     );
   });
 
+  const moved = dataFault({
+    message: `The replication slot "${slot}" is ahead of the position this destination stored, so the changes in between are gone for it.`,
+    hint: "Run again. If it fails again, another destination follows this table through the same slot, or the slot was created again after the last run. Give each destination a slot of its own with slot, then run with fullRefresh: true.",
+  });
+
   const flushedLsn = Effect.fnUntraced(function* ({ run }: Client) {
     const found = yield* run<{ readonly lsn: string }>(
       "SELECT confirmed_flush_lsn::text AS lsn FROM pg_replication_slots WHERE slot_name = $1 AND slot_type = 'logical' AND database = current_database()",
@@ -164,17 +167,41 @@ export const changesResource = (
           });
         }
 
-        return yield* context.resumeFrom === undefined ? copyPosition(client) : flushedLsn(client);
+        if (context.resumeFrom === undefined) {
+          return { lsn: yield* copyPosition(client), resumeFrom: undefined };
+        }
+
+        const split = context.resumeFrom.indexOf(" ");
+        const lsn = parseLsn(context.resumeFrom.slice(0, split));
+
+        if (lsn === undefined) {
+          return yield* dataFault({
+            message: `The stored position "${context.resumeFrom}" is not a position of a copy of this table.`,
+            hint: "Run with fullRefresh: true to load the table again.",
+          });
+        }
+
+        return (yield* flushedLsn(client)) > lsn
+          ? yield* moved
+          : { lsn, resumeFrom: context.resumeFrom.slice(split + 1) };
       }),
     ).pipe(
-      Effect.map((lsn) => {
+      Effect.map(({ lsn, resumeFrom }) => {
         let sequence = 0;
-        const stamp = <Item>(item: Item) =>
-          isRow(item) ? { ...item, [LSN_FIELD]: lsnValue(lsn, sequence++) } : item;
+        const stamp = <Item>(item: Item) => {
+          const reached = positionOf(item);
 
-        return itemsOf(snapshotTable.load(context)).pipe(
-          Stream.map((page): ReadonlyArray<object> | object =>
-            Array.isArray(page) ? page.map(stamp) : stamp(page),
+          return reached === undefined
+            ? { ...item, [LSN_FIELD]: lsnValue(lsn, sequence++) }
+            : position(`${formatLsn(lsn)} ${reached}`);
+        };
+
+        return Stream.concat(
+          Stream.succeed<ReadonlyArray<object> | object>(cursorMark(undefined, lsnValue(lsn, 0))),
+          itemsOf(snapshotTable.load({ ...context, resumeFrom })).pipe(
+            Stream.map((page): ReadonlyArray<object> | object =>
+              Array.isArray(page) ? page.map(stamp) : stamp(page),
+            ),
           ),
         );
       }),
@@ -203,6 +230,11 @@ export const changesResource = (
           "SELECT data FROM pg_logical_slot_peek_binary_changes($1, NULL, $2::int, 'proto_version', '1', 'publication_names', $3)",
           [slot, maxChanges, changes.publication],
         );
+
+        if ((yield* flushedLsn(client)) !== cursor) {
+          return yield* moved;
+        }
+
         const folded = foldChanges(
           peeked.rows.map((row) => decodeMessage(row.data)),
           { schema, name },
@@ -214,18 +246,16 @@ export const changesResource = (
           return yield* dataFault(folded);
         }
 
-        if (folded.records.length === 0) {
-          yield* advance(
-            client,
-            peeked.rows.length < maxChanges ? end : (folded.lastCommit ?? cursor),
-          );
-        }
-
         for (const record of folded.deletes) {
           gone.add(record);
         }
 
-        return Stream.succeed(folded.records);
+        const reached = peeked.rows.length < maxChanges ? end : (folded.lastCommit ?? cursor);
+
+        return Stream.make<ReadonlyArray<ReadonlyArray<object>>>(
+          [cursorMark(lastValue, lsnValue(reached, 0))],
+          folded.records,
+        );
       }),
     );
 

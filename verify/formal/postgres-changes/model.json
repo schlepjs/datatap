@@ -2,14 +2,32 @@
   "module": "PostgresChanges",
   "invariants": [
     "NoSilentGap",
-    "QuietSlotMoves",
+    "QuietCursorMoves",
+    "AloneNeverRefused",
     "NoForeignDrop"
   ],
   "configs": [
     {
-      "name": "two runs of the app and a stray first run into another destination, a log of three changes",
+      "name": "a run of the app and a run into another destination through the same slot, a log of three changes",
       "constants": {
-        "Runs": "{\"follower\", \"second\", \"stray\"}",
+        "Runs": "{\"follower\", \"stray\"}",
+        "Rows": "{\"a\", \"b\"}",
+        "MaxLog": "3"
+      }
+    },
+    {
+      "name": "two runs of the app that overlap, a log of three changes",
+      "constants": {
+        "Runs": "{\"follower\", \"second\"}",
+        "Rows": "{\"a\", \"b\"}",
+        "MaxLog": "3"
+      }
+    },
+    {
+      "name": "one run at a time and a slot that the user drops by hand, a log of three changes",
+      "constants": {
+        "Runs": "{\"follower\"}",
+        "Rows": "{\"a\", \"b\"}",
         "MaxLog": "3"
       }
     },
@@ -17,22 +35,39 @@
       "name": "a run of the app and another database's first run with the same slot name, a log of three changes",
       "constants": {
         "Runs": "{\"follower\", \"neighbor\"}",
+        "Rows": "{\"a\", \"b\"}",
         "MaxLog": "3"
       }
     }
   ],
   "variants": {
     "baseline": {
-      "description": "Faithful model of snapshot and streaming in packages/postgres/src/changes.ts: a first run creates the slot only when it is missing and never moves it, a later run moves it to the stored cursor and, after a peek that found nothing, to the end of the log read before the peek.",
+      "description": "Faithful model of snapshot and streaming in packages/postgres/src/changes.ts: a copy creates the slot only when it is missing and never moves it, a later run moves the slot to the stored cursor when the slot is behind it, reads the end of the log, peeks, stops when the slot is not at the stored cursor, and yields a mark that the engine applies only from the cursor the run started at, which commits a cursor at the end of the log the run read.",
       "expected": null
     },
-    "recreate-slot": {
-      "description": "A first run drops the slot it finds and creates it again, which moves it past a change that another first run's copy missed.",
-      "expected": "NoSilentGap"
+    "shared-slot-unchecked": {
+      "description": "A run never compares the slot with the stored cursor, so a second destination on the same slot reads from where the first one moved the slot and skips the changes before it.",
+      "expected": "NoSilentGap",
+      "config": "a run of the app and a run into another destination through the same slot, a log of three changes"
     },
-    "no-quiet-advance": {
-      "description": "A run that peeked nothing for the table leaves the slot where it was, so the slot of a quiet table never moves and Postgres keeps every log file.",
-      "expected": "QuietSlotMoves"
+    "recreated-slot-unchecked": {
+      "description": "The same run without the comparison, with one destination: the user drops the slot, a full refresh creates it again and fails, and the next run reads from the new slot past the changes in between.",
+      "expected": "NoSilentGap",
+      "config": "one run at a time and a slot that the user drops by hand, a log of three changes"
+    },
+    "no-cursor-compare": {
+      "description": "The commit moves the cursor whatever cursor it finds, so a run that started before a full refresh committed puts the cursor past changes that the refreshed copy does not hold.",
+      "expected": "NoSilentGap",
+      "config": "two runs of the app that overlap, a log of three changes"
+    },
+    "no-cursor-mark": {
+      "description": "A run that peeked nothing for the table commits no cursor, so the slot of a quiet table never moves and Postgres keeps every log file.",
+      "expected": "QuietCursorMoves"
+    },
+    "quiet-slot-advance": {
+      "description": "A run that peeked nothing moves the slot to the end of the log and commits no cursor, as the code did before, so the next run finds the slot ahead of the stored cursor and stops.",
+      "expected": "AloneNeverRefused",
+      "config": "one run at a time and a slot that the user drops by hand, a log of three changes"
     },
     "drop-foreign-slot": {
       "description": "A first run drops a slot of the same name that belongs to another database.",

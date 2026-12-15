@@ -115,11 +115,34 @@ const runErrorOf = async (run: Promise<unknown>) => {
   return error;
 };
 
-const loadError = async (resource: Resource, lastValue: string) => {
+const crashingAfterTwoPages = (resource: Resource): Resource => ({
+  ...resource,
+  async *load(context) {
+    let yielded = 0;
+
+    for await (const page of resource.load(context)) {
+      if (yielded === 2) {
+        throw new Error("The source crashed.");
+      }
+
+      yielded += 1;
+
+      yield page;
+    }
+  },
+});
+
+const movedAhead = [
+  "data",
+  expect.stringContaining("a slot of its own"),
+  expect.stringContaining("is ahead of the position this destination stored"),
+];
+
+const loadError = async (resource: Resource, lastValue?: string, resumeFrom?: string) => {
   try {
     for await (const page of resource.load({
       lastValue,
-      resumeFrom: undefined,
+      resumeFrom,
       signal: new AbortController().signal,
       setEstimatedTotal: () => {},
     })) {
@@ -183,7 +206,28 @@ describe("postgresSource changes", () => {
     expect(destination.rows("orders")).toStrictEqual(before);
   });
 
-  it("advances the slot of a quiet table past the changes of a busy one", async () => {
+  it("moves the slot of a table that was empty when it was copied", async () => {
+    const shop = await fixture("DELETE FROM {schema}.orders");
+    const destination = memory();
+    const tap = datatap({ destination });
+
+    await tap.run(shop.changes());
+
+    const created = await shop.flushed();
+
+    await shop.exec("INSERT INTO {schema}.busy SELECT generate_series(1, 20)");
+    await tap.run(shop.changes());
+    await tap.run(shop.changes());
+
+    expect(await shop.flushed()).not.toBe(created);
+
+    await shop.exec("INSERT INTO {schema}.orders VALUES (4, 'late', 4)");
+    await tap.run(shop.changes());
+
+    expect(idsAndStatus(destination)).toStrictEqual([[4, "late"]]);
+  });
+
+  it("moves the slot of a quiet table past the changes of a busy one on the next run", async () => {
     const shop = await fixture();
     const destination = memory();
     const tap = datatap({ destination });
@@ -195,9 +239,12 @@ describe("postgresSource changes", () => {
     await shop.exec("INSERT INTO {schema}.busy SELECT generate_series(1, 20)");
     await tap.run(shop.changes());
 
-    const after = await shop.flushed();
+    expect(await shop.flushed()).toBe(before);
 
     await tap.run(shop.changes());
+
+    const after = await shop.flushed();
+
     await shop.exec("INSERT INTO {schema}.orders VALUES (4, 'late', 4)");
     await tap.run(shop.changes());
 
@@ -213,7 +260,7 @@ describe("postgresSource changes", () => {
     ).toBe(true);
   });
 
-  it("advances the slot of a quiet table past the changes of a table outside the publication", async () => {
+  it("moves the slot of a quiet table past the changes of a table outside the publication on the next run", async () => {
     const shop = await fixture("CREATE TABLE {schema}.outside (id bigint PRIMARY KEY)");
     const tap = datatap({ destination: memory() });
 
@@ -224,6 +271,7 @@ describe("postgresSource changes", () => {
       "SELECT pg_current_wal_flush_lsn()::text AS lsn",
     );
 
+    await tap.run(shop.changes());
     await tap.run(shop.changes());
 
     expect(
@@ -300,6 +348,75 @@ describe("postgresSource changes", () => {
       [2, "new"],
       [3, "new"],
     ]);
+  });
+
+  it("fails a destination whose slot another destination moved, and writes nothing", async () => {
+    const shop = await fixture();
+    const ours = memory();
+    const theirs = datatap({ destination: memory() });
+
+    await datatap({ destination: ours }).run(shop.changes());
+    await theirs.run(shop.changes());
+    await shop.exec("UPDATE {schema}.orders SET status = 'paid' WHERE id = 1");
+    await theirs.run(shop.changes());
+    await theirs.run(shop.changes());
+
+    const error = await runErrorOf(datatap({ destination: ours }).run(shop.changes()));
+
+    expect([error.kind, error.hint, error.message]).toStrictEqual(movedAhead);
+    expect(idsAndStatus(ours)).toStrictEqual([
+      [1, "new"],
+      [2, "new"],
+      [3, "new"],
+    ]);
+  });
+
+  it("fails a run on a slot that a failed full refresh created again, until a full refresh finishes", async () => {
+    const shop = await fixture();
+    const destination = memory();
+    const tap = datatap({ destination });
+    const resource = shop.changes({ pageSize: 1 });
+
+    await tap.run(resource);
+    await pool.query("SELECT pg_drop_replication_slot($1)", [shop.slot]);
+    await shop.exec("UPDATE {schema}.orders SET status = 'paid' WHERE id = 1");
+    await tap.run(crashingAfterTwoPages(resource), { fullRefresh: true }).catch(() => undefined);
+
+    const error = await runErrorOf(tap.run(resource));
+
+    expect([error.kind, error.hint, error.message]).toStrictEqual(movedAhead);
+    expect(idsAndStatus(destination)).toStrictEqual([
+      [1, "new"],
+      [2, "new"],
+      [3, "new"],
+    ]);
+
+    await tap.run(resource, { fullRefresh: true });
+    await tap.run(resource);
+
+    expect(idsAndStatus(destination)).toStrictEqual([
+      [1, "paid"],
+      [2, "new"],
+      [3, "new"],
+    ]);
+  });
+
+  it("fails a snapshot that resumes after its slot moved", async () => {
+    const shop = await fixture();
+    const destination = memory();
+    const resource = shop.changes({ pageSize: 1 });
+
+    await datatap({ destination, batchSize: 1 })
+      .run(crashingAfterTwoPages(resource))
+      .catch(() => undefined);
+    await shop.exec("UPDATE {schema}.orders SET status = 'paid' WHERE id = 1");
+    await pool.query("SELECT pg_replication_slot_advance($1, pg_current_wal_flush_lsn())", [
+      shop.slot,
+    ]);
+
+    const error = await runErrorOf(datatap({ destination, batchSize: 1 }).run(resource));
+
+    expect([error.kind, error.hint, error.message]).toStrictEqual(movedAhead);
   });
 
   it("fails a slot of another database and leaves it in place", async () => {
@@ -419,22 +536,7 @@ describe("postgresSource changes", () => {
     const shop = await fixture();
     const destination = memory();
     const resource = shop.changes({ pageSize: 1 });
-    const crashing: Resource = {
-      ...resource,
-      async *load(context) {
-        let yielded = 0;
-
-        for await (const page of resource.load(context)) {
-          if (yielded === 2) {
-            throw new Error("The source crashed.");
-          }
-
-          yielded += 1;
-
-          yield page;
-        }
-      },
-    };
+    const crashing = crashingAfterTwoPages(resource);
 
     await datatap({ destination, batchSize: 1 })
       .run(crashing)
@@ -444,8 +546,10 @@ describe("postgresSource changes", () => {
 
     await shop.exec("UPDATE {schema}.orders SET status = 'paid' WHERE id = 1");
     await shop.exec("INSERT INTO {schema}.orders VALUES (4, 'new', 4)");
-    await datatap({ destination, batchSize: 1 }).run(resource);
 
+    const resumed = await datatap({ destination, batchSize: 1 }).run(resource);
+
+    expect(resumed.resources).toMatchObject([{ status: "loaded", rowCount: 3 }]);
     expect(await shop.flushed()).toBe(created);
 
     await datatap({ destination, batchSize: 1 }).run(resource);
@@ -465,22 +569,7 @@ describe("postgresSource changes", () => {
     const shop = await fixture();
     const destination = memory();
     const resource = shop.changes({ pageSize: 1 });
-    const crashing: Resource = {
-      ...resource,
-      async *load(context) {
-        let yielded = 0;
-
-        for await (const page of resource.load(context)) {
-          if (yielded === 2) {
-            throw new Error("The source crashed.");
-          }
-
-          yielded += 1;
-
-          yield page;
-        }
-      },
-    };
+    const crashing = crashingAfterTwoPages(resource);
 
     await datatap({ destination, batchSize: 1 })
       .run(crashing)
@@ -614,6 +703,17 @@ describe("postgresSource changes", () => {
         (sequence) => `${flushed.rows[0]?.lsn}.${sequence}`,
       ),
     );
+  });
+
+  it("fails a stored position that is not the position of a copy", async () => {
+    const shop = await fixture();
+    const error = await loadError(shop.changes(), undefined, "orders");
+
+    expect([error.kind, error.hint, error.message]).toStrictEqual([
+      "data",
+      expect.stringContaining("fullRefresh: true"),
+      'The stored position "orders" is not a position of a copy of this table.',
+    ]);
   });
 
   it("fails a stored cursor that is not a log position", async () => {

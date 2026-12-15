@@ -1,18 +1,11 @@
-export const title = "Old protocol: a first run drops and recreates the slot";
-const lastRow = (v) => v.lastRow;
+export const title = "Without the check: a slot that was dropped and created again";
 export const state = (v) => {
   const copied = v.cursor.ours !== 99;
   const f = v.pc.follower;
-  const where = copied ? (v.copy.ours === lastRow(v) ? "Copy saved and current" : "Copy saved, one change behind") : f === "idle" ? "No copy yet" : f === "ensure" ? "App's first run started" : f === "read" ? "App's first run has its slot" : "App's first run read the table";
+  const where = copied ? (v.copy.ours.a === v.last.a ? "Copy saved and current" : "Copy saved, one change behind") : "No copy yet";
+  const run = f === "idle" ? "no run" : f === "ensure" ? "a copy started" : f === "read" ? "a copy has its slot" : f === "commitCopy" ? "a copy read the table" : "a run follows the slot";
   const slot = v.slot.database === "none" ? "no slot" : `slot at ${v.slot.flushed}`;
-  return `${where} (${slot}, row changed at ${lastRow(v)})`;
+  return `${where}, ${run} (${slot}, row changed at ${v.last.a})`;
 };
-const STEP = { Write: "the row changes in the source", Start: null, EnsureSlot: "a first run creates the slot, or drops and recreates it", ReadTable: "a first run reads the table", CommitCopy: "a first run saves its copy", AdvanceToCursor: "a later run moves the slot to the saved position", Peek: "a later run peeks the slot", CommitChanges: "a later run saves the changes" };
-export const step = (action, from, to) => {
-  const name = action.replace(/\(.*$/, "");
-  const who = /"(\w+)"/.exec(action)?.[1];
-  const label = STEP[name];
-  if (label === null) return who === "stray" ? "a stray first run starts" : "the app's run starts";
-  if (label === undefined) return action;
-  return who === undefined ? label : label.replace(/^a /, who === "stray" ? "the stray " : "the app's ");
-};
+const STEP = { Write: "the source changes", DropSlot: "the user drops the slot", Start: "a run starts", Crash: "the run fails", EnsureSlot: "the copy creates the slot when it is missing", ReadTable: "the copy reads the table", CommitCopy: "the copy is saved", AdvanceToCursor: "the run moves the slot to the saved position", ReadEnd: "the run reads the end of the log", Peek: "the run peeks the slot", CommitChanges: "the run saves what it read" };
+export const step = (action) => STEP[action.replace(/\(.*$/, "")] ?? action;
