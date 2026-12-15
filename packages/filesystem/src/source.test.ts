@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { parquetWriteBuffer } from "hyparquet-writer";
 
 import { temporaryDirectory } from "./backends.test-utils.ts";
+import { avroFile, compressWith, stringBytes } from "./avro.test-utils.ts";
 import { FileReadError } from "./errors.ts";
 import { putFiles } from "./files.test-utils.ts";
 import { localDirectory } from "./local-directory.ts";
@@ -37,6 +38,14 @@ const failureOf = async (resource: Resource, resumeFrom?: string) => {
 
   return undefined;
 };
+
+const avroOf = (id: string) =>
+  avroFile({
+    schema: JSON.stringify({ type: "record", name: "R", fields: [{ name: "id", type: "string" }] }),
+    codec: "deflate",
+    blocks: [{ count: 1, body: stringBytes(id) }],
+    compress: compressWith,
+  });
 
 const accepted = (build: () => Resource) => {
   try {
@@ -91,7 +100,7 @@ describe("filesystemSource().files options", () => {
         accepted(() =>
           source.files("t", { prefix: "t/", ...Object.fromEntries([["format", format]]) }),
         ),
-      ).toContain("got xml");
+      ).toContain('"csv", "jsonl", "parquet" or "avro", got xml');
     }).pipe(Effect.scoped),
   );
 });
@@ -132,8 +141,9 @@ describe("filesystemSource().files", () => {
         { key: "t/b.jsonl", body: '{"id":"j#1"}\n', modified: at(1) },
         { key: "t/c.ndjson", body: '{"id":"n#1"}\n', modified: at(2) },
         { key: "t/d.parquet", body: parquet, modified: at(3) },
-        { key: "t/_SUCCESS", body: "", modified: at(4) },
-        { key: "t/notes.txt", body: "id\nignored\n", modified: at(5) },
+        { key: "t/e.AVRO", body: avroOf("a#1"), modified: at(4) },
+        { key: "t/_SUCCESS", body: "", modified: at(5) },
+        { key: "t/notes.txt", body: "id\nignored\n", modified: at(6) },
       ]);
       const source = filesystemSource({ storage: localDirectory(directory) });
       const byExtension = memory();
@@ -143,8 +153,26 @@ describe("filesystemSource().files", () => {
       yield* run(asCsv, source.files("t", { prefix: "t/", format: "csv" }));
 
       expect({ byExtension: idsIn(byExtension), asCsv: idsIn(asCsv) }).toStrictEqual({
-        byExtension: ["c#1", "j#1", "n#1", "p#1"],
+        byExtension: ["a#1", "c#1", "j#1", "n#1", "p#1"],
         asCsv: ["c#1", "ignored"],
+      });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("reads a file of any name as Avro when the format is avro", () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectory;
+      putFiles(directory, [{ key: "t/export.bin", body: avroOf("b#1"), modified: at(0) }]);
+      const source = filesystemSource({ storage: localDirectory(directory) });
+      const ignored = memory();
+      const forced = memory();
+
+      yield* run(ignored, source.files("t", { prefix: "t/" }));
+      yield* run(forced, source.files("t", { prefix: "t/", format: "avro" }));
+
+      expect({ ignored: idsIn(ignored), forced: idsIn(forced) }).toStrictEqual({
+        ignored: [],
+        forced: ["b#1"],
       });
     }).pipe(Effect.scoped),
   );
