@@ -191,6 +191,82 @@ const discoveredTouched: Step = (check) => {
   check.loadIds("orders", [run.loadId]);
 };
 
+const FOLLOWED = 250;
+
+const range = (from: number, to: number) =>
+  Array.from({ length: to - from + 1 }, (_, index) => from + index);
+
+const LOG_POSITION = /^\d+\.\d{12}$/;
+
+const followedCursor = (check: Checker) => {
+  const cursor = check.state === "missing" ? undefined : check.state["orders"]?.cursor;
+
+  check.equal("orders-cursor-field", cursor?.field, "_lsn");
+  check.holds(
+    "orders-cursor-is-a-log-position",
+    typeof cursor?.value === "string" && LOG_POSITION.test(cursor.value),
+    "a log position and a sequence",
+    cursor?.value,
+  );
+};
+
+const followedBase = (check: Checker, ids: ReadonlyArray<number>) => {
+  check.equal("orders-ids", check.evidence.snapshot.orderIds, ids);
+  check.rows("orders", ids.length);
+  check.rows("customers", 5);
+  check.progress("orders", "none");
+  check.stateTables(["customers", "orders"]);
+  followedCursor(check);
+};
+
+const followedLoad: Step = (check) => {
+  const run = check.run("run");
+
+  check.exit("run", run, 0);
+  check.equal("outcomes", run.outcomes, ["customers:loaded:5", `orders:loaded:${FOLLOWED}`]);
+  check.equal("deleted-counts", run.deletedCounts, { customers: 0, orders: 0 });
+  followedBase(check, range(1, FOLLOWED));
+  check.loadIds("orders", [run.loadId]);
+  check.equal("refunded-ids", check.evidence.snapshot.refunded, []);
+  untouchedSource(check, FOLLOWED);
+};
+
+const followedChange: Step = (check) => {
+  const run = check.run("run");
+  const seed = check.run("load.run");
+
+  check.exit("run", run, 0);
+  check.equal("outcomes", run.outcomes, ["customers:loaded:5", "orders:loaded:2"]);
+  check.equal("deleted-counts", run.deletedCounts, { customers: 0, orders: 1 });
+  followedBase(check, [1, ...range(3, FOLLOWED + 1)]);
+  check.equal("refunded-ids", check.evidence.snapshot.refunded, [1]);
+  check.holds(
+    "update-kept-its-old-timestamp",
+    /^1 refunded 2026-01-01/.test(check.evidence.snapshot.sample[0] ?? ""),
+    "order 1 refunded and still stamped 2026-01-01",
+    check.evidence.snapshot.sample[0],
+  );
+  check.loadRows("orders", {
+    [seed.loadId ?? "missing"]: FOLLOWED - 2,
+    [run.loadId ?? "missing"]: 2,
+  });
+};
+
+const followedRepeat: Step = (check) => {
+  const run = check.run("run");
+  const seed = check.run("load.run");
+  const change = check.run("change.run");
+
+  check.exit("run", run, 0);
+  check.equal("outcomes", run.outcomes, ["customers:loaded:5", "orders:loaded:0"]);
+  check.equal("deleted-counts", run.deletedCounts, { customers: 0, orders: 0 });
+  followedBase(check, [1, ...range(3, FOLLOWED + 1)]);
+  check.loadRows("orders", {
+    [seed.loadId ?? "missing"]: FOLLOWED - 2,
+    [change.loadId ?? "missing"]: 2,
+  });
+};
+
 const databaseSteps: ReadonlyArray<readonly [string, Step]> = KINDS.flatMap((kind) => [
   [`sql-source-${kind}/load`, loaded],
   [`sql-source-${kind}/touch`, touched],
@@ -200,6 +276,9 @@ const databaseSteps: ReadonlyArray<readonly [string, Step]> = KINDS.flatMap((kin
 
 export const sqlSourceSteps: ReadonlyArray<readonly [string, Step]> = [
   ...databaseSteps,
+  ["sql-source-changes/load", followedLoad],
+  ["sql-source-changes/change", followedChange],
+  ["sql-source-changes/repeat", followedRepeat],
   ["sql-source-tables/load", discoveredLoaded],
   ["sql-source-tables/touch", discoveredTouched],
 ];

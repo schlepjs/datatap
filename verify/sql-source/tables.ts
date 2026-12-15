@@ -1,4 +1,5 @@
 import type { SourceTarget } from "./database.ts";
+import { options } from "../options.ts";
 import { START } from "../shop.fixture.ts";
 
 const openSource = async (target: Exclude<SourceTarget, { readonly kind: "files" }>) =>
@@ -41,6 +42,27 @@ export const sqlSourceTables = async (target: SourceTarget, pageSize: number) =>
   }
 
   const source = await openSource(target);
+
+  if (options.changes) {
+    if (target.kind !== "postgres") {
+      throw new TypeError("--changes follows a Postgres source, so pass --source-postgres");
+    }
+
+    const { postgresSource } = await import("datatap/postgres");
+
+    return {
+      customers: source.table("customers", { write: "replace", primaryKey: "id", pageSize }),
+      orders: postgresSource({
+        connectionString: target.url,
+        schema: target.schema,
+      }).changes("orders", {
+        primaryKey: "id",
+        publication: target.schema,
+        slot: target.schema,
+        pageSize,
+      }),
+    };
+  }
 
   return {
     customers: source.table("customers", { write: "replace", primaryKey: "id", pageSize }),

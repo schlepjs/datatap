@@ -1,0 +1,22 @@
+name: Enable Postgres logical decoding
+description: Set wal_level to logical on the Postgres service container and restart it, because a service container cannot take a command
+
+runs:
+  using: composite
+  steps:
+    - name: Set wal_level = logical and restart Postgres
+      shell: bash
+      run: |
+        container="$(docker ps --filter ancestor=postgres:17-alpine --format '{{.ID}}' | head -n 1)"
+        docker exec "$container" psql -h 127.0.0.1 -U postgres -c "ALTER SYSTEM SET wal_level = logical"
+        docker restart "$container" >/dev/null
+        tries=0
+        until docker exec "$container" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; do
+          tries=$((tries + 1))
+          if [ "$tries" -gt 60 ]; then
+            echo "postgres did not come back after the restart" >&2
+            exit 1
+          fi
+          sleep 1
+        done
+        docker exec "$container" psql -h 127.0.0.1 -U postgres -tAc "SHOW wal_level"

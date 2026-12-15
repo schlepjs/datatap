@@ -11,9 +11,27 @@ type Admission =
   | { readonly kind: "skip" }
   | { readonly kind: "invalid"; readonly message: string };
 
+interface CursorMark {
+  readonly from: CursorValue | undefined;
+  readonly to: CursorValue;
+}
+
+const marks = new WeakMap<DataRecord, CursorMark>();
+
+export const cursorMark = (from: CursorValue | undefined, to: CursorValue) => {
+  const mark = Object.freeze({});
+
+  marks.set(mark, { from, to });
+
+  return mark;
+};
+
+export const cursorMarkOf = (item: DataRecord) => marks.get(item);
+
 export interface CursorTracker {
   readonly lastValue: CursorValue | undefined;
   readonly admit: (record: DataRecord) => Admission;
+  readonly reach: (value: CursorValue) => void;
   readonly state: () => StoredCursor | undefined;
 }
 
@@ -273,9 +291,18 @@ export const makeCursorTracker = (
     return KEEP;
   };
 
+  const reach = (value: CursorValue) => {
+    const parsed = parseCursor(value);
+
+    if (high === undefined || compareParsed(parsed, high.parsed) === 1) {
+      high = { value, parsed, keys: new Set() };
+    }
+  };
+
   return {
     lastValue: start?.value,
     admit,
+    reach,
     state: () =>
       high === undefined
         ? undefined

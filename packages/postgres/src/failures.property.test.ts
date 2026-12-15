@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 
-import { classifyPostgresError } from "./failures.ts";
+import { classifyChangesError, classifyPostgresError } from "./failures.ts";
 
 const SqlstateClass = (prefix: string) =>
   Schema.String.check(Schema.isPattern(new RegExp(`^${prefix}[0-9A-Z]{3}$`)));
@@ -67,6 +67,34 @@ describe("classifyPostgresError", () => {
       hint: expect.stringContaining("Grant"),
     });
   });
+
+  it.each([
+    ["42704", "data", "CREATE PUBLICATION"],
+    ["55000", "data", "wal_level = logical"],
+    ["53400", "data", "max_replication_slots"],
+    ["55006", "transient", "Another run is using this replication slot"],
+  ])("classifies %s of logical decoding as %s with its fix in the hint", (code, kind, hint) => {
+    expect(classifyChangesError(failureWith(code))).toMatchObject({
+      kind,
+      hint: expect.stringContaining(hint),
+    });
+  });
+
+  it.each(["42704", "55000", "53400", "55006"])(
+    "keeps the logical decoding hint of %s out of the destination and table() classifier",
+    (code) => {
+      expect(classifyPostgresError(failureWith(code))).toBeUndefined();
+    },
+  );
+
+  it.each(["57P01", "42501", "23505", "ECONNREFUSED", "0A000"])(
+    "classifies %s for changes as it does everywhere else",
+    (code) => {
+      expect(classifyChangesError(failureWith(code))).toStrictEqual(
+        classifyPostgresError(failureWith(code)),
+      );
+    },
+  );
 
   it.prop(
     "leaves every other SQLSTATE class unclassified",

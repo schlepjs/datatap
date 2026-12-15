@@ -211,6 +211,36 @@ await datatap({ destination: duckdb({ path: "analytics.duckdb" }) }).run([
 
 [examples/sqlite-to-duckdb.ts](https://github.com/schlepjs/datatap/blob/main/examples/sqlite-to-duckdb.ts) copies a SQLite table into DuckDB and loads only the changed rows on the second run.
 
+### Following changes in Postgres
+
+A table read with `table()` never sees a deleted row, and an update that leaves `updated_at` alone is missed. `postgresSource(...).changes(name, options)` reads the table once, then follows its changes in Postgres's change log (logical decoding), so inserts, updates and deletes all reach the destination:
+
+```ts
+const app = postgresSource({ connectionString: process.env.DATABASE_URL });
+
+await datatap({ destination: duckdb({ path: "analytics.duckdb" }) }).run(
+  app.changes("orders", { primaryKey: "id", publication: "datatap_orders" }),
+);
+```
+
+Set it up once on the server:
+
+1. Set `wal_level = logical` in `postgresql.conf` and restart Postgres.
+2. Create a publication that holds the table: `CREATE PUBLICATION datatap_orders FOR TABLE orders`.
+3. Create a role for datatap with the `REPLICATION` attribute and `SELECT` on the table (`CREATE ROLE datatap_reader LOGIN REPLICATION PASSWORD '...'`), and connect `postgresSource` as that role. `REPLICATION` lets a role read every change of the database, so do not give it to the role your app serves requests with.
+
+- The first run creates a replication slot named `datatap_<name>` (`slot` renames it), then reads the whole table like `table()` does, in pages of `pageSize`. A run that stops continues from its position on the same slot. `fullRefresh: true` loads the table again and keeps the slot. No run drops a slot, and a run moves a slot only to a position that the destination has committed.
+- Slot names are shared by every database of a server. A run fails when its slot name belongs to another database, so pass `slot` when two databases of one server follow tables of the same name. Give each destination its own slot too. Two destinations that follow one table through one slot would each skip changes the other has read, so a run fails when it finds the slot ahead of the position its destination stored. Pass `slot` with a name of its own for each destination, then run with `fullRefresh: true`.
+- Every later run reads the changes since the last committed run and applies them as a `merge`: an insert or update upserts the row, a delete removes it, and a change of the primary key removes the old row and inserts the new one. An update needs no timestamp column.
+- When two runs of one destination overlap, the one that commits second writes nothing and ends as `partial` if the first one moved the cursor. The next run reads the changes.
+- A run reads at most `maxChanges` changes (10,000 by default). A larger backlog takes several runs. A run reads whole transactions, so it can read more than `maxChanges`.
+- Each row has an `_lsn` column, the position of its change in the log, and the resource's `cursor` is that column. Do not use `_lsn` as a business value.
+- With the default `REPLICA IDENTITY`, Postgres does not send a large (TOASTed) column that an update left alone. A run that meets one fails with a hint. Run `ALTER TABLE ... REPLICA IDENTITY FULL` on the table, then run with `fullRefresh: true`.
+- `primaryKey` must be the columns of the table's primary key or of its `REPLICA IDENTITY` index, and `publication` must hold the table.
+- A `TRUNCATE` cannot become row deletes. The run fails and its hint says to run with `fullRefresh: true`.
+
+[examples/postgres-changes.ts](https://github.com/schlepjs/datatap/blob/main/examples/postgres-changes.ts) follows a Postgres table into SQLite and shows a delete and an update without a timestamp.
+
 ### Files as sources
 
 `filesystemSource` reads a folder of CSV, JSON Lines or Parquet files, on a local directory or in S3, so a folder of exports becomes a table in one call. It takes the same `localDirectory()` and `s3()` storage as the filesystem destination, and `files(name, options)` returns a resource:
@@ -582,6 +612,9 @@ try {
 - **State per table.** Each table keeps its own row in `_datatap_state`, and a run locks that row from its first write until its commit. Two runs that load different tables never touch each other's cursor. On Postgres, MySQL and DuckDB they also never wait for each other. On SQLite the file's single write lock still makes the second writer wait.
 - **Only marked deletes are applied.** A `merge` resource with `deleted` removes the row of a record the source still returns marked as deleted, such as a soft-deleted row or a tombstone event. A record the source stops returning stays in your table with `append` and `merge`. Use `write: "replace"` or `fullRefresh` for sources that delete without a marker.
 - **Pages of a SQL source are separate queries.** A row that changes while a table is being read can be read in its old or its new state, and a row inserted behind the page being read waits for the next run. With a `cursor` that only grows, no row is lost.
+- **Postgres changes cost a slot per table.** `changes()` keeps one replication slot for each table. `max_replication_slots` is 10 by default, so raise it for more tables. Postgres keeps the log of a slot until the slot is read, so a table whose runs stop pins disk on the server. Drop its slot with `SELECT pg_drop_replication_slot('datatap_orders')` when you retire the table. Each run commits the end of the log it read as the cursor, even when it loaded nothing, and the next run moves the slot there, so a table that rarely changes does not pin the log that the rest of the database writes.
+- **Postgres changes need a full refresh after a TRUNCATE, a lost slot or a new `REPLICA IDENTITY`.** The `_lsn` column holds the log position of each row and is stored in your table.
+- **A new Postgres slot and schema changes in other sessions.** In a stress test, reads from a slot that was just created failed with a Postgres catalog error (`pg_attribute catalog is missing ... attribute(s)`, `could not map filenumber ... to relation OID`) while other sessions created and dropped tables in the same database. A slot that already existed read through the same load without an error. The run fails and writes nothing. Run again. A slot that Postgres invalidated (`max_slot_wal_keep_size`) fails every run: drop it with `pg_drop_replication_slot`, then run with `fullRefresh: true`. After you drop a slot, run with `fullRefresh: true`. Until a full refresh finishes, a plain run fails, because the new slot is ahead of the position the destination stored.
 - **One resource at a time.** Resources in a run load one after another.
 - **Nested arrays stay JSON.** They are stored as `json` or `jsonb` columns, not as child tables.
 - **Redis is a cache of rows, not a table.** `datatap/redis` applies no schema, keeps one row per key, and a `merge` load removes a row only for a record marked by `deleted`: for a source that deletes without a marker, use `write: "replace"` or `ttlMs`. A run with checkpoints commits each checkpoint, so a later failure leaves the earlier pages visible, as on every destination.

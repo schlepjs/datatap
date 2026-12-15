@@ -1,9 +1,10 @@
 import { Effect, Predicate, Stream } from "effect";
 
-import { DataError, ExtractError } from "../errors.ts";
+import { DataError, ExtractError, TableTakenOver } from "../errors.ts";
 import { classifyCause, describeCause } from "../failure.ts";
 import type { Resource, ResourceContext, ResourceItems } from "../resource.ts";
 import type { DataRecord } from "../schema/types.ts";
+import { cursorMarkOf } from "./incremental.ts";
 import type { CursorTracker } from "./incremental.ts";
 
 const isPage = (item: unknown): item is ReadonlyArray<unknown> => Array.isArray(item);
@@ -55,7 +56,7 @@ export const admitBatch = Effect.fnUntraced(function* (
   resource: Resource,
   tracker: CursorTracker | undefined,
   batch: ReadonlyArray<unknown>,
-): Effect.fn.Return<ReadonlyArray<DataRecord>, DataError> {
+): Effect.fn.Return<ReadonlyArray<DataRecord>, DataError | TableTakenOver> {
   const admitted: Array<DataRecord> = [];
 
   for (const item of batch) {
@@ -68,6 +69,17 @@ export const admitBatch = Effect.fnUntraced(function* (
 
     if (tracker === undefined) {
       admitted.push(item);
+      continue;
+    }
+
+    const mark = cursorMarkOf(item);
+
+    if (mark !== undefined) {
+      if (tracker.lastValue !== mark.from) {
+        return yield* new TableTakenOver({ table: resource.table });
+      }
+
+      tracker.reach(mark.to);
       continue;
     }
 

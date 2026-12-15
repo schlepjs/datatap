@@ -85,6 +85,27 @@ describe("makeCursorTracker", () => {
     expect(tracker?.state()).toStrictEqual(stored);
   });
 
+  it("reaches a higher cursor without a record and forgets the keys of the old one", () => {
+    const tracker = makeCursorTracker(resourceWith({ primaryKey: "id" }), undefined);
+
+    tracker?.reach(5);
+    tracker?.admit(record({ id: 1, updated_at: 10 }));
+    tracker?.reach(12);
+    tracker?.reach(11);
+    tracker?.reach("13");
+
+    expect(tracker?.state()).toStrictEqual({ field: "updated_at", value: 12, boundary: [] });
+  });
+
+  it("keeps the keys of the cursor it holds when it reaches the same one", () => {
+    const tracker = makeCursorTracker(resourceWith({ primaryKey: "id" }), undefined);
+
+    tracker?.admit(record({ id: 1, updated_at: 10 }));
+    tracker?.reach(10);
+
+    expect(tracker?.state()?.boundary).toStrictEqual(["[1]"]);
+  });
+
   it("uses a content fingerprint when there is no primary key", () => {
     const tracker = makeCursorTracker(resourceWith({}), undefined);
 

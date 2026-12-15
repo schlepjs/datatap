@@ -7,8 +7,9 @@ import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const TLC_VERSION = "1.8.0";
-const TLC_SHA256 = "a44d1d017b5f3c3c3e55434793e4ab35e740d08f3da2327b4733a184f90ed8b6";
+// 1.7.4 is the last release whose jar never changes. The v1.8.0 jar is rebuilt in place, which breaks a pinned checksum.
+const TLC_VERSION = "1.7.4";
+const TLC_SHA256 = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88";
 const TLC_URL = `https://github.com/tlaplus/tlaplus/releases/download/v${TLC_VERSION}/tla2tools.jar`;
 const JRE_FEATURE = 21;
 
@@ -140,7 +141,6 @@ const tlc = (tools, dir, model, config, variant, workers) =>
         join(work, "states"),
         "-workers",
         workers,
-        "-noGenerateSpecTE",
         `${model.module}.tla`,
       ],
       { cwd: dir, maxBuffer: 64 * 1024 * 1024 },

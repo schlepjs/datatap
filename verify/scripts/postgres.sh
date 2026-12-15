@@ -15,7 +15,7 @@ case "${1:-}" in
       exit 1
     fi
     docker run -d --name "$name" --label datatap-verify=1 \
-      -e POSTGRES_PASSWORD=verify -p 127.0.0.1::5432 postgres:17-alpine >/dev/null
+      -e POSTGRES_PASSWORD=verify -p 127.0.0.1::5432 postgres:17-alpine -c wal_level=logical >/dev/null
     tries=0
     until docker exec "$name" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; do
       tries=$((tries + 1))

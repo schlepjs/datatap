@@ -31,6 +31,26 @@ const REJECTED_VALUE: FailureClassification = {
   hint: "Postgres rejected a value because it does not fit its column type or a constraint. Check the records the source returns.",
 };
 
+const MISSING_OBJECT: FailureClassification = {
+  kind: "data",
+  hint: "A publication or replication slot this run names does not exist. Create the publication with CREATE PUBLICATION name FOR TABLE ..., and run with fullRefresh: true to create a lost slot again.",
+};
+
+const NOT_LOGICAL: FailureClassification = {
+  kind: "data",
+  hint: "Postgres refused the replication slot. If wal_level is not logical, set wal_level = logical in postgresql.conf, restart Postgres, and run again. If Postgres says the slot can no longer be read, it removed the log the slot needs: drop the slot with SELECT pg_drop_replication_slot(slot_name), then run with fullRefresh: true.",
+};
+
+const NO_FREE_SLOT: FailureClassification = {
+  kind: "data",
+  hint: "Postgres has no free replication slot. Raise max_replication_slots, or drop a slot that no run uses (SELECT pg_drop_replication_slot(slot_name)), then run again.",
+};
+
+const SLOT_IN_USE: FailureClassification = {
+  kind: "transient",
+  hint: "Another run is using this replication slot. Wait for it to end, then run again. Give each table its own slot.",
+};
+
 const BY_CODE: ReadonlyMap<string, FailureClassification> = new Map([
   ["57P01", UNREACHABLE],
   ["57P02", UNREACHABLE],
@@ -64,3 +84,15 @@ export const classifyPostgresError = (error: unknown): FailureClassification | u
     BY_CODE.get(error.code) ?? BY_SQLSTATE_CLASS.get(error.code.slice(0, SQLSTATE_CLASS_LENGTH))
   );
 };
+
+const BY_REPLICATION_CODE: ReadonlyMap<string, FailureClassification> = new Map([
+  ["42704", MISSING_OBJECT],
+  ["55000", NOT_LOGICAL],
+  ["53400", NO_FREE_SLOT],
+  ["55006", SLOT_IN_USE],
+]);
+
+export const classifyChangesError = (error: unknown): FailureClassification | undefined =>
+  (Predicate.hasProperty(error, "code") && Predicate.isString(error.code)
+    ? BY_REPLICATION_CODE.get(error.code)
+    : undefined) ?? classifyPostgresError(error);
