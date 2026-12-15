@@ -157,10 +157,10 @@ const apply = Effect.fnUntraced(function* (
       yield* client.command(createLikeIfAbsent(table, pending.stage));
     }
 
-    const [staged, stored] = yield* Effect.all([
-      columnsOf(client, pending.stage),
-      columnsOf(client, table),
-    ]);
+    const [staged, stored] = yield* Effect.all(
+      [columnsOf(client, pending.stage), columnsOf(client, table)],
+      { concurrency: 1 },
+    );
 
     const present = new Set(stored.map(({ name }) => name));
 
@@ -214,12 +214,12 @@ const settle = Effect.fnUntraced(function* (client: Client, table: string) {
   yield* Effect.forEach(
     stages.filter((stage) => stage.version <= latest.version),
     (stage) => dropQuietly(client, stage.name, "Could not drop a stage that can no longer commit"),
-    { discard: true },
+    { concurrency: 1, discard: true },
   );
   yield* Effect.forEach(
     markers.filter((older) => older.version < latest.version),
     (older) => dropQuietly(client, older.name, "Could not drop an outdated state marker"),
-    { discard: true },
+    { concurrency: 1, discard: true },
   );
 
   return { version: latest.version, state: marker.state };
@@ -243,7 +243,8 @@ const transaction = (client: Client): EffectTransaction => {
     }
 
     const { table, version } = phase;
-    const stage = stageName(table, version + 1, yield* newTransactionId);
+    const transactionId = yield* newTransactionId;
+    const stage = stageName(table, version + 1, transactionId);
     const begun: Staged = {
       kind: "staged",
       table,
@@ -300,6 +301,7 @@ const transaction = (client: Client): EffectTransaction => {
 
     if (change.kind === "add-columns") {
       yield* Effect.forEach(change.columns, (column) => client.command(addColumn(stage, column)), {
+        concurrency: 1,
         discard: true,
       });
     }
@@ -410,7 +412,7 @@ const transaction = (client: Client): EffectTransaction => {
       stages.filter((stage) => stage.version <= next && stage.name !== pending?.stage),
       (stage) =>
         dropQuietly(client, stage.name, "Could not drop a stage that can no longer commit"),
-      { discard: true },
+      { concurrency: 1, discard: true },
     );
   });
 
@@ -441,7 +443,8 @@ const transaction = (client: Client): EffectTransaction => {
 
       return state;
     }),
-    applySchemaChanges: (changes) => Effect.forEach(changes, applyChange, { discard: true }),
+    applySchemaChanges: (changes) =>
+      Effect.forEach(changes, applyChange, { concurrency: 1, discard: true }),
     truncate: Effect.fnUntraced(function* (table: TableSchema) {
       const staged = yield* stageFor(undefined);
       const rebuilds = table.writeDisposition === "merge" && !staged.versioned;

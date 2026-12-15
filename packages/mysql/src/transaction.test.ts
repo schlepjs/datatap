@@ -77,9 +77,9 @@ const tablesOf = (database: string) =>
     ).map((row) => String(row["name"])),
   );
 
-const seeded = (
+const seeded = <E>(
   database: string,
-  work: (connection: EffectConnection) => Effect.Effect<void, unknown>,
+  work: (connection: EffectConnection) => Effect.Effect<void, E>,
 ) =>
   connected(database, (connection) =>
     Effect.gen(function* () {
@@ -124,6 +124,7 @@ describe("a mysql transaction", () => {
             open.writeState("events", "{}"),
           ],
           Effect.flip,
+          { concurrency: 1 },
         );
 
         expect(failures.map((failure) => failure.cause)).toStrictEqual(

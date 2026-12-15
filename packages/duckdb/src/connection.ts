@@ -8,7 +8,7 @@ export type DuckdbLocation = { readonly path: string } | { readonly instance: Du
 export class DuckdbConnection extends Context.Service<
   DuckdbConnection,
   { readonly instance: DuckDBInstance; readonly connection: DuckDBConnection }
->()("@datatap/duckdb/DuckdbConnection") {
+>()("@datatap/duckdb/connection/DuckdbConnection") {
   static readonly layer = (location: DuckdbLocation) =>
     Layer.effect(
       DuckdbConnection,

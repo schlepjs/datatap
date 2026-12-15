@@ -120,8 +120,10 @@ export const withDriver = (script: DriverScript = {}) => {
     query: (statement) =>
       note(`query ${show(statement)}`).pipe(Effect.as(script.rows?.(statement) ?? [])),
     write: (table, rows, mode) =>
-      Effect.forEach(writeRows(TEST_DIALECT, table, rows, mode), (statement) =>
-        note(`execute ${show(statement)}`),
+      Effect.forEach(
+        writeRows(TEST_DIALECT, table, rows, mode),
+        (statement) => note(`execute ${show(statement)}`),
+        { concurrency: 1 },
       ),
     open: (table) =>
       note(`open ${table}`).pipe(

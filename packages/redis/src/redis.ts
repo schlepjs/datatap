@@ -1,5 +1,5 @@
 import type { Destination, Row } from "@datatap/core";
-import { fromEffect } from "@datatap/core/internal";
+import { DriverError, attemptPromise, fromEffect, run } from "@datatap/core/internal";
 import { Effect } from "effect";
 
 import type { RedisClient } from "./client.ts";
@@ -7,7 +7,7 @@ import type { Entry } from "./entry.ts";
 import { classifyRedisError } from "./failures.ts";
 import { keyspace } from "./names.ts";
 import { connection } from "./protocol.ts";
-import { decodeRow } from "./values.ts";
+import { decodeRowEffect } from "./values.ts";
 import type { CachedRow } from "./values.ts";
 
 export interface RedisOptions {
@@ -40,10 +40,17 @@ export const redis = (options: RedisOptions): RedisCache => {
       classifyRedisError,
     ),
     keyOf: (cached, fields) => keys.row(cached.key(fields)),
-    get: async (cached, fields) => {
-      const reply = await options.client.sendCommand(["GET", keys.row(cached.key(fields))]);
-
-      return typeof reply === "string" ? decodeRow(reply) : undefined;
-    },
+    get: (cached, fields) =>
+      run(
+        attemptPromise(() =>
+          options.client.sendCommand(["GET", keys.row(cached.key(fields))]),
+        ).pipe(
+          Effect.flatMap((reply) =>
+            typeof reply === "string"
+              ? decodeRowEffect(reply).pipe(Effect.mapError((cause) => new DriverError({ cause })))
+              : Effect.undefined,
+          ),
+        ),
+      ),
   };
 };

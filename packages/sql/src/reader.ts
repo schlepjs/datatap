@@ -26,4 +26,4 @@ export class SqlReader extends Context.Service<
     readonly tables: Effect.Effect<ReadonlyArray<DiscoveredTable>, DriverError>;
     readonly reading?: (table: string) => Effect.Effect<TableReading, DriverError>;
   }
->()("@datatap/sql/SqlReader") {}
+>()("@datatap/sql/reader/SqlReader") {}

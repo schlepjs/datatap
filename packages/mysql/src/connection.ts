@@ -50,7 +50,7 @@ export class MysqlClient extends Context.Service<
     readonly destroy: Effect.Effect<void>;
     readonly destroyed: Effect.Effect<boolean>;
   }
->()("@datatap/mysql/MysqlClient") {
+>()("@datatap/mysql/connection/MysqlClient") {
   static readonly layer = (location: MysqlLocation, database: string | undefined) =>
     Layer.effect(
       MysqlClient,
@@ -115,10 +115,11 @@ export class MysqlClient extends Context.Service<
           attemptPromise(() =>
             client.query<Result>({ sql, values: values && [...values], typeCast }),
           ).pipe(
-            Effect.map(([result]) => result),
-            Effect.mapError((error) =>
-              connectionError === undefined ? error : new DriverError({ cause: connectionError }),
-            ),
+            Effect.mapBoth({
+              onSuccess: ([result]) => result,
+              onFailure: (error) =>
+                connectionError === undefined ? error : new DriverError({ cause: connectionError }),
+            }),
           );
         const query = (sql: string, values?: ReadonlyArray<SqlValue>, typeCast?: TypeCast) =>
           send<Array<RowDataPacket>>(sql, values, typeCast);

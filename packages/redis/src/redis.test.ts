@@ -311,3 +311,17 @@ describe.each(FAILED_RUNS)(
     );
   },
 );
+
+describe("redis.get", () => {
+  const client = sharedClient();
+
+  it("rejects when the stored value is not valid cached JSON", async () => {
+    const keyPrefix = freshPrefix("corrupt");
+    const users = entry({ key: ({ id }) => ["user", id] });
+    const cache = redis({ client, keyPrefix, entries: { users } });
+
+    await client.sendCommand(["SET", cache.keyOf(users, { id: 1 }), "not-json"]);
+
+    await expect(cache.get(users, { id: 1 })).rejects.toMatchObject({ _tag: "SchemaError" });
+  });
+});
