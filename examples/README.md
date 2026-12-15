@@ -46,7 +46,7 @@ Start from the example closest to your source:
 - **A REST API:** copy `github-issues.ts` and change `baseUrl`, `paginate` and the resources. See the `Paginate` type in `datatap/rest` for the supported styles. Any [Standard Schema](https://standardschema.dev) library works as a `schema`, such as Zod, Valibot or ArkType. Without one, records are typed as JSON objects.
 - **A GraphQL API:** copy `graphql-github.ts` and change `url`, the `query` and `dataPath`. The query must declare `$after` and select `pageInfo { hasNextPage endCursor }` next to `nodes` or `edges { node }`.
 - **A SQLite, Postgres, MySQL or DuckDB database:** copy `sqlite-to-duckdb.ts` and swap in `postgresSource`, `mysqlSource` or `duckdbSource`.
-- **CSV, JSON Lines or Parquet files** on disk or in S3: copy `csv-orders.ts` (CSV) or `orders-clickhouse.ts` (Parquet) and change `prefix`, `write` and the `csv` options.
+- **CSV, JSON Lines, Parquet or Avro files** on disk or in S3: copy `csv-orders.ts` (CSV) or `orders-clickhouse.ts` (Parquet) and change `prefix`, `write` and the `csv` options. Avro and JSON Lines files need no option: `filesystemSource` reads them by extension.
 - **Anything else** (a queue, another database, an SDK): write a `resource()` with a `load` that yields records or arrays of records, and datatap handles the table, the schema and the cursor.
 
 TypeScript checks `primaryKey`, `cursor.field`, `include` and path `{placeholders}` against the record type, which comes from the `schema` output or from what `load` yields.
