@@ -51,6 +51,11 @@ const FIRST_MILLISECOND_OF_YEAR_10000 = Date.UTC(10_000, 0, 1);
 
 const FIRST_MICROSECOND_OF_YEAR_10000 = BigInt(FIRST_MILLISECOND_OF_YEAR_10000) * 1000n;
 
+const FIRST_MICROSECOND_OF_YEAR_1 = BigInt(new Date(0).setUTCFullYear(1, 0, 1)) * 1000n;
+
+const inRange = (micros: bigint) =>
+  micros >= FIRST_MICROSECOND_OF_YEAR_1 && micros < FIRST_MICROSECOND_OF_YEAR_10000;
+
 const digits = (value: number, width: number) => String(value).padStart(width, "0");
 
 const lastDayOf = (year: number, month: number) => {
@@ -111,11 +116,10 @@ const epochMicrosOf = (parts: DateTime) => {
 
 describe("ISO timestamps", () => {
   it.prop(
-    "are read exactly when they name a real day and hour from year 1, with an offset up to 15:59, whose instant is before year 10000, as that instant",
+    "are read exactly when they name a real day and hour from year 1, with an offset up to 15:59, whose instant is from year 1 up to year 10000 in UTC, as that instant",
     [DateTime],
     ([parts]) => {
-      const valid =
-        isCalendarInstant(parts) && epochMicrosOf(parts) < FIRST_MICROSECOND_OF_YEAR_10000;
+      const valid = isCalendarInstant(parts) && inRange(epochMicrosOf(parts));
       const text = spell(parts);
 
       expect({
@@ -141,19 +145,18 @@ const utcTextOf = (micros: bigint) => {
 
 describe("ISO timestamps written as UTC", () => {
   it.prop(
-    "name the same instant with six fraction digits and Z, and stay as they are when they are not a timestamp or the UTC instant is before year 1",
+    "name the same instant with six fraction digits and Z, which reads back as that instant, and stay as they are when they are not a timestamp",
     [DateTime],
     ([parts]) => {
       const text = spell(parts);
       const micros = epochMicrosOf(parts);
-      const written =
-        isCalendarInstant(parts) &&
-        micros < FIRST_MICROSECOND_OF_YEAR_10000 &&
-        micros >= BigInt(new Date(0).setUTCFullYear(1, 0, 1)) * 1000n;
+      const written = isCalendarInstant(parts) && inRange(micros);
+      const utc = toUtcTimestamp(text);
 
-      expect({ text, utc: toUtcTimestamp(text) }).toStrictEqual({
+      expect({ text, utc, readBack: parseIsoTimestampMicros(utc) }).toStrictEqual({
         text,
         utc: written ? utcTextOf(micros) : text,
+        readBack: written ? micros : undefined,
       });
     },
     { arbitrary: { runs: 2000, size: 40 } },

@@ -5,6 +5,8 @@ const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
 const MICROSECOND_DIGITS = 6;
 
+const FIRST_MILLISECOND_OF_YEAR_1 = new Date(0).setUTCFullYear(1, 0, 1);
+
 const FIRST_MILLISECOND_OF_YEAR_10000 = Date.UTC(10_000, 0, 1);
 
 const LARGEST_OFFSET_HOURS = 15;
@@ -59,7 +61,10 @@ export const parseIsoTimestampMicros = (value: string): bigint | undefined => {
   instant.setUTCFullYear(year, month - 1, day);
   instant.setUTCHours(hour, minute - offset, second);
 
-  if (instant.getTime() >= FIRST_MILLISECOND_OF_YEAR_10000) {
+  if (
+    instant.getTime() < FIRST_MILLISECOND_OF_YEAR_1 ||
+    instant.getTime() >= FIRST_MILLISECOND_OF_YEAR_10000
+  ) {
     return undefined;
   }
 
@@ -72,8 +77,6 @@ export const isIsoTimestamp = (value: string) => parseIsoTimestampMicros(value) 
 
 const MICROS_PER_SECOND = 1_000_000n;
 
-const FIRST_MICROSECOND_OF_YEAR_1 = BigInt(new Date(0).setUTCFullYear(1, 0, 1)) * 1000n;
-
 export const formatUtcTimestampMicros = (micros: bigint) => {
   const fraction = ((micros % MICROS_PER_SECOND) + MICROS_PER_SECOND) % MICROS_PER_SECOND;
   const whole = new Date(Number((micros - fraction) / 1000n)).toISOString().slice(0, 19);
@@ -84,9 +87,5 @@ export const formatUtcTimestampMicros = (micros: bigint) => {
 export const toUtcTimestamp = (value: string) => {
   const micros = parseIsoTimestampMicros(value);
 
-  if (micros === undefined || micros < FIRST_MICROSECOND_OF_YEAR_1) {
-    return value;
-  }
-
-  return formatUtcTimestampMicros(micros);
+  return micros === undefined ? value : formatUtcTimestampMicros(micros);
 };
