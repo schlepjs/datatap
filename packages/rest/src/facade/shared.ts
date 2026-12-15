@@ -27,16 +27,15 @@ const describeIssue = ({ message, path = [] }: StandardSchemaV1.Issue) => {
   return where === "" ? message : `${where}: ${message}`;
 };
 
-const validateRecords = (
+const validateRecord = (
   schema: StandardSchemaV1<unknown, object>,
-  records: ReadonlyArray<JsonObject>,
+  record: JsonObject,
+  onThrow: (cause: unknown) => ResponseError,
 ) =>
-  Promise.all(
-    records.map(async (record) => ({
-      record,
-      result: await schema["~standard"].validate(record),
-    })),
-  );
+  Effect.tryPromise({
+    try: () => Promise.resolve(schema["~standard"].validate(record)),
+    catch: onThrow,
+  });
 
 export const validatorFor = (name: string, schema: StandardSchemaV1<unknown, object>) =>
   Effect.fnUntraced(function* (records: ReadonlyArray<JsonObject>, url: URL) {
@@ -46,24 +45,24 @@ export const validatorFor = (name: string, schema: StandardSchemaV1<unknown, obj
         message: `Resource "${name}" got a record from ${url.href} that does not match its schema: ${detail}`,
         cause,
       });
-    const checked = yield* Effect.tryPromise({
-      try: () => validateRecords(schema, records),
-      catch: (cause) => mismatch(cause instanceof Error ? cause.message : String(cause), cause),
-    });
-    const values: Array<RestRecord> = [];
 
-    for (const { record, result } of checked) {
-      if (result.issues !== undefined) {
-        return yield* mismatch(result.issues.map(describeIssue).join("; "), {
-          record,
-          issues: result.issues,
-        });
-      }
-
-      values.push(result.value);
-    }
-
-    return values;
+    return yield* Effect.forEach(
+      records,
+      (record) =>
+        validateRecord(schema, record, (cause) =>
+          mismatch(Predicate.isError(cause) ? cause.message : String(cause), cause),
+        ).pipe(
+          Effect.flatMap((result) =>
+            result.issues !== undefined
+              ? mismatch(result.issues.map(describeIssue).join("; "), {
+                  record,
+                  issues: result.issues,
+                })
+              : Effect.succeed<RestRecord>(result.value),
+          ),
+        ),
+      { concurrency: 1 },
+    );
   });
 
 const limitedClient = (client: Layer.Layer<RestClient>, concurrency: number) => {
