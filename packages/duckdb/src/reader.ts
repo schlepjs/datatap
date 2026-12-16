@@ -1,4 +1,4 @@
-import { attemptPromise } from "@datatap/core/internal";
+import { attempt, attemptPromise } from "@datatap/core/internal";
 import { catalogOf, decimalOf, integerOf, isoTimestamptz, SqlReader } from "@datatap/sql";
 import type { SourceRow, SourceValue } from "@datatap/sql";
 import { DuckDBTypeId } from "@duckdb/node-api";
@@ -48,26 +48,30 @@ export const duckdbReader = (location: DuckdbLocation) =>
 
       return SqlReader.of({
         dialect: duckdbDialect,
-        tables: attemptPromise(async () =>
-          (await connection.runAndReadAll(CATALOG)).getRowObjectsJson(),
-        ).pipe(Effect.flatMap(catalogOf)),
+        tables: attemptPromise(() => connection.runAndReadAll(CATALOG)).pipe(
+          Effect.flatMap((result) => attempt(() => result.getRowObjectsJson())),
+          Effect.flatMap(catalogOf),
+        ),
         query: (statement) =>
-          attemptPromise(async () => {
-            const result = await connection.runAndReadAll(statement.sql, [...statement.values]);
-            const decoders = result.columnTypes().map((type) => DECODERS[type.typeId]);
-            const names = result.columnNames();
+          attemptPromise(() => connection.runAndReadAll(statement.sql, [...statement.values])).pipe(
+            Effect.flatMap((result) =>
+              attempt(() => {
+                const decoders = result.columnTypes().map((type) => DECODERS[type.typeId]);
+                const names = result.columnNames();
 
-            return result
-              .getRowObjectsJson()
-              .map((row): SourceRow =>
-                Object.fromEntries(
-                  names.map((name, index) => [
-                    name,
-                    decoders[index]?.(row[name] ?? null) ?? row[name] ?? null,
-                  ]),
-                ),
-              );
-          }),
+                return result
+                  .getRowObjectsJson()
+                  .map((row): SourceRow =>
+                    Object.fromEntries(
+                      names.map((name, index) => [
+                        name,
+                        decoders[index]?.(row[name] ?? null) ?? row[name] ?? null,
+                      ]),
+                    ),
+                  );
+              }),
+            ),
+          ),
       });
     }),
   ).pipe(Layer.provide(DuckdbConnection.layer(location)));

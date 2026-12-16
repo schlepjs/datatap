@@ -38,7 +38,9 @@ const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 const MAX_REDIRECTS = 20;
 
-const parseJsonText: (text: string) => JsonValue = JSON.parse;
+const decodeJsonText = Schema.decodeEffect(Schema.fromJsonString(Schema.Json));
+
+const encodeBody = (body: JsonValue) => JSON.stringify(body);
 
 const describe = (cause: unknown) => (Predicate.isError(cause) ? cause.message : String(cause));
 
@@ -46,13 +48,19 @@ const excerptOfText = (text: string, secrets: ReadonlyArray<string>) =>
   text === "" ? "" : `: ${redact(text, secrets).slice(0, EXCERPT_LENGTH)}`;
 
 const excerptOf = (response: Response, secrets: ReadonlyArray<string>) =>
-  Effect.tryPromise(() => response.text()).pipe(
+  Effect.tryPromise({
+    try: () => response.text(),
+    catch: describe,
+  }).pipe(
     Effect.map((text) => excerptOfText(text, secrets)),
     Effect.orElseSucceed(() => ""),
   );
 
 const discardBody = (response: Response, url: URL | string) =>
-  Effect.tryPromise(() => response.body?.cancel() ?? Promise.resolve()).pipe(
+  Effect.tryPromise({
+    try: () => response.body?.cancel() ?? Promise.resolve(),
+    catch: describe,
+  }).pipe(
     Effect.ignore({
       log: "Warn",
       message: `Discarding the response body from ${String(url)} failed`,
@@ -104,7 +112,7 @@ const secretsOf = (auth: Auth | undefined): ReadonlyArray<string> => {
 export class RestClient extends Context.Service<
   RestClient,
   { readonly get: (request: RestRequest) => Effect.Effect<RestResponse, FetchError> }
->()("@datatap/rest/RestClient") {
+>()("@datatap/rest/client/RestClient") {
   static readonly layer = (
     options: RestOptions,
     nextAllowedAt: Ref.Ref<number>,
@@ -264,7 +272,7 @@ export class RestClient extends Context.Service<
               fetchImpl(target.url, {
                 method: current.method,
                 headers: target.headers,
-                body: current.method === "POST" ? JSON.stringify(current.body) : null,
+                body: current.method === "POST" ? encodeBody(current.body) : null,
                 redirect: "manual",
                 signal: AbortSignal.any([interrupt, request.signal]),
               }),
@@ -362,15 +370,16 @@ export class RestClient extends Context.Service<
               cause,
             }),
         });
-        const body = yield* Effect.try({
-          try: () => parseJsonText(text),
-          catch: (cause) =>
-            new ResponseError({
-              url: href,
-              message: `${first.method} ${href} did not return valid JSON.`,
-              cause,
-            }),
-        });
+        const body = yield* decodeJsonText(text).pipe(
+          Effect.mapError(
+            (cause) =>
+              new ResponseError({
+                url: href,
+                message: `${first.method} ${href} did not return valid JSON.`,
+                cause,
+              }),
+          ),
+        );
         const failure = request.failureOf?.(response.headers, body);
 
         if (failure !== undefined) {

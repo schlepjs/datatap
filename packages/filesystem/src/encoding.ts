@@ -1,6 +1,12 @@
 import type { ColumnSchema, ColumnType, Row, TableSchema } from "@datatap/core";
-import { formatUtcTimestampMicros, parseIsoTimestampMicros } from "@datatap/core/internal";
-import { Predicate, Schema } from "effect";
+import {
+  attempt,
+  attemptPromise,
+  formatUtcTimestampMicros,
+  parseIsoTimestampMicros,
+} from "@datatap/core/internal";
+import type { DriverError } from "@datatap/core/internal";
+import { Effect, Predicate, Schema } from "effect";
 import { ByteWriter, ParquetWriter, schemaFromColumnData } from "hyparquet-writer";
 import type { BasicType, SchemaElement } from "hyparquet-writer";
 
@@ -10,8 +16,11 @@ export type FileFormat = "jsonl" | "parquet";
 
 export interface FileEncoder {
   readonly columns: number;
-  readonly encode: (table: TableSchema, rows: ReadonlyArray<Row>) => Promise<Uint8Array>;
-  readonly finish: () => Promise<Uint8Array>;
+  readonly encode: (
+    table: TableSchema,
+    rows: ReadonlyArray<Row>,
+  ) => Effect.Effect<Uint8Array, DriverError>;
+  readonly finish: Effect.Effect<Uint8Array, DriverError>;
 }
 
 type Value = Row[string] | undefined;
@@ -38,17 +47,18 @@ const jsonValue = (table: TableSchema, column: ColumnSchema, value: Value) => {
 
 const jsonLines = (table: TableSchema): FileEncoder => ({
   columns: table.columns.length,
-  encode: (current, rows) => {
-    const columns = current.columns;
-    const keys = columns.map((column) => JSON.stringify(column.name));
-    const lines = rows.map(
-      (row) =>
-        `{${columns.map((column, colIndex) => `${keys[colIndex]}:${jsonValue(current, column, row[column.name])}`).join(",")}}\n`,
-    );
+  encode: (current, rows) =>
+    attempt(() => {
+      const columns = current.columns;
+      const keys = columns.map((column) => JSON.stringify(column.name));
+      const lines = rows.map(
+        (row) =>
+          `{${columns.map((column, colIndex) => `${keys[colIndex]}:${jsonValue(current, column, row[column.name])}`).join(",")}}\n`,
+      );
 
-    return Promise.resolve(text.encode(lines.join("")));
-  },
-  finish: () => Promise.resolve(new Uint8Array()),
+      return text.encode(lines.join(""));
+    }),
+  finish: Effect.succeed(new Uint8Array()),
 });
 
 const BASIC_TYPES: Readonly<Record<Exclude<ColumnType, "timestamp">, BasicType>> = {
@@ -167,23 +177,24 @@ const parquet = (table: TableSchema, bloomFilter: boolean): FileEncoder => {
 
   return {
     columns: table.columns.length,
-    encode: async (current, rows) => {
-      await parquetWriter.write({
-        columnData: table.columns.map((column) => ({
+    encode: (current, rows) =>
+      attempt(() =>
+        table.columns.map((column) => ({
           name: column.name,
           data: rows.map((row) => parquetValue(current, column, row[column.name])),
           bloomFilter: bloomFilter && column.primaryKey,
         })),
-        rowGroupSize: rows.length,
-      });
-
-      return takeBytes(writer);
-    },
-    finish: async () => {
-      await parquetWriter.finish();
-
-      return takeBytes(writer);
-    },
+      ).pipe(
+        Effect.flatMap((columnData) =>
+          attemptPromise(() =>
+            Promise.resolve(parquetWriter.write({ columnData, rowGroupSize: rows.length })),
+          ),
+        ),
+        Effect.map(() => takeBytes(writer)),
+      ),
+    finish: attemptPromise(() => Promise.resolve(parquetWriter.finish())).pipe(
+      Effect.map(() => takeBytes(writer)),
+    ),
   };
 };
 

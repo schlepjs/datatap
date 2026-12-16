@@ -166,7 +166,8 @@ export const loadResource = Effect.fn("loadResource")(function* (
     const remove = transaction.delete;
 
     const claimTable = Effect.fnUntraced(function* () {
-      const stored = yield* decodeState(resource.table, yield* transaction.claim(resource.table));
+      const raw = yield* transaction.claim(resource.table);
+      const stored = yield* decodeState(resource.table, raw);
 
       if (!sameProgress(stored.progress, carry.progress)) {
         return yield* new TableTakenOver({ table: resource.table });
@@ -240,11 +241,8 @@ export const loadResource = Effect.fn("loadResource")(function* (
         return evolution.changes;
       }
 
-      const verdict = applicable(
-        resource.table,
-        evolution.changes,
-        yield* transaction.observe(evolution.table),
-      );
+      const observed = yield* transaction.observe(evolution.table);
+      const verdict = applicable(resource.table, evolution.changes, observed);
 
       if (verdict.kind === "fail") {
         return yield* failure(verdict);
@@ -331,10 +329,13 @@ export const loadResource = Effect.fn("loadResource")(function* (
       open: Claim,
       state: Pick<StoredState, "cursor" | "progress">,
     ) {
-      yield* transaction.writeState(
-        resource.table,
-        yield* serializeState(resource.table, { version: 2, schema: open.table, ...state }),
-      );
+      const serialized = yield* serializeState(resource.table, {
+        version: 2,
+        schema: open.table,
+        ...state,
+      });
+
+      yield* transaction.writeState(resource.table, serialized);
     });
 
     const checkpoint = Effect.fnUntraced(function* (position: string) {
@@ -414,15 +415,14 @@ export const loadResource = Effect.fn("loadResource")(function* (
   });
 
   const loadInTransactions = Effect.fnUntraced(function* () {
-    const items = itemReader(
-      yield* Stream.toPull(
-        extractItems(resource, {
-          lastValue: startedFrom,
-          resumeFrom: resumed?.position,
-          setEstimatedTotal,
-        }),
-      ),
+    const pull = yield* Stream.toPull(
+      extractItems(resource, {
+        lastValue: startedFrom,
+        resumeFrom: resumed?.position,
+        setEstimatedTotal,
+      }),
     );
+    const items = itemReader(pull);
     let carry: Carry = {
       progress: recorded.progress,
       tracker: undefined,

@@ -30,15 +30,16 @@ export const columnsOf = (client: Client, name: string) =>
   client.query(LIST_COLUMNS, { name }).pipe(Effect.flatMap(decodeColumns));
 
 export const versionFloor = Effect.fnUntraced(function* (client: Client, table: string) {
-  if (!hasVersion(yield* columnsOf(client, table))) {
+  const columns = yield* columnsOf(client, table);
+
+  if (!hasVersion(columns)) {
     return 0;
   }
 
-  const [{ version }] = yield* decodeFloor(
-    yield* client.query(
-      `SELECT toString(max(${quoteIdentifier(VERSION_COLUMN)})) AS version FROM ${quoteIdentifier(table)}`,
-    ),
+  const rows = yield* client.query(
+    `SELECT toString(max(${quoteIdentifier(VERSION_COLUMN)})) AS version FROM ${quoteIdentifier(table)}`,
   );
+  const [{ version }] = yield* decodeFloor(rows);
 
   return version;
 });
@@ -48,7 +49,8 @@ export const versionedEngines = Effect.fnUntraced(function* (
   stage: string,
   table: string,
 ) {
-  const engines = yield* decodeEngines(yield* client.query(LIST_ENGINES, { stage, table }));
+  const rows = yield* client.query(LIST_ENGINES, { stage, table });
+  const engines = yield* decodeEngines(rows);
 
   return engines.every(({ engine_full }) => isVersionedEngine(engine_full));
 });

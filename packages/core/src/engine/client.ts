@@ -1,4 +1,4 @@
-import { Context, Effect, Exit, Layer } from "effect";
+import { Context, Effect, Exit, Layer, Schema } from "effect";
 import { constVoid } from "effect/Function";
 
 import type { Destination, DestinationTransaction, Row, SchemaChange } from "../destination.ts";
@@ -10,8 +10,15 @@ import type { ObservedTable } from "../observed.ts";
 import type { CancelledError } from "../run-error.ts";
 import type { TableSchema } from "../schema/types.ts";
 
+class CallFailure extends Schema.TaggedError<CallFailure, { readonly brand: unique symbol }>()(
+  "CallFailure",
+  {
+    cause: Schema.Defect(),
+  },
+) {}
+
 const untilSettled = <A>(run: (signal: AbortSignal) => Promise<A>) =>
-  Effect.callback<A, unknown>((resume, signal) => {
+  Effect.callback<A, CallFailure>((resume, signal) => {
     const pending = new Promise<A>((resolve) => {
       resolve(run(signal));
     });
@@ -21,7 +28,7 @@ const untilSettled = <A>(run: (signal: AbortSignal) => Promise<A>) =>
         resume(Effect.succeed(value));
       },
       (error: unknown) => {
-        resume(Effect.fail(error));
+        resume(Effect.fail(new CallFailure({ cause: error })));
       },
     );
 
@@ -55,8 +62,8 @@ const callDestination = <A>(
   run: (signal: AbortSignal) => Promise<A>,
 ) =>
   untilSettled(run).pipe(
-    Effect.catch((error) =>
-      Effect.flatMap(destinationError(destination, operation, error), Effect.fail),
+    Effect.catch(({ cause }) =>
+      Effect.flatMap(destinationError(destination, operation, cause), Effect.fail),
     ),
     Effect.withSpan(`DestinationClient.${operation}`),
   );
@@ -94,7 +101,7 @@ export class DestinationClient extends Context.Service<
       work: (transaction: TransactionClient) => Effect.Effect<A, E, R>,
     ) => Effect.Effect<A, E | DestinationError | CancelledError, R>;
   }
->()("@datatap/core/engine/DestinationClient") {
+>()("@datatap/core/engine/client/DestinationClient") {
   static readonly layer = (destination: Destination) =>
     Layer.effect(
       DestinationClient,

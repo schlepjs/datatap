@@ -72,7 +72,7 @@ describe("accessToken", () => {
     [ExpiresIn, Schema.Array(Step).check(Schema.isMaxLength(12))],
     ([expiresIn, steps]) =>
       Effect.gen(function* () {
-        const cache = makeTokenCache();
+        const cache = makeTokenCache<never>();
         const tokens: Array<string> = [];
         let grants = 0;
         const grant = Effect.sync(() => {
@@ -103,7 +103,7 @@ describe("accessToken", () => {
     [Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 8 }))],
     ([callers]) =>
       Effect.gen(function* () {
-        const cache = makeTokenCache();
+        const cache = makeTokenCache<never>();
         let grants = 0;
         const grant = Effect.gen(function* () {
           grants += 1;

@@ -32,7 +32,7 @@ export class ClickhouseClient extends Context.Service<
       rows: ReadonlyArray<EncodedRow>,
     ) => Effect.Effect<void, DriverError>;
   }
->()("@datatap/clickhouse/ClickhouseClient") {
+>()("@datatap/clickhouse/client/ClickhouseClient") {
   static readonly layer = (source: ClickhouseSource) =>
     Layer.effect(
       ClickhouseClient,
@@ -56,15 +56,13 @@ export class ClickhouseClient extends Context.Service<
               }),
             ).pipe(Effect.asVoid),
           query: (statement, parameters = {}) =>
-            attemptPromise(async () => {
-              const result = await client.query({
+            attemptPromise(() =>
+              client.query({
                 query: statement,
                 query_params: parameters,
                 format: "JSONEachRow",
-              });
-
-              return result.json();
-            }),
+              }),
+            ).pipe(Effect.flatMap((result) => attemptPromise(() => result.json()))),
           insert: (statement, rows) =>
             attemptPromise(() =>
               client.command({

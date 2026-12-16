@@ -10,8 +10,7 @@ import { filesystem } from "./filesystem.ts";
 import { manifestOf, readTable } from "./filesystem.test-utils.ts";
 import { PART_SIZE, s3 } from "./s3.ts";
 import { freshBucket, testClient } from "./s3.test-utils.ts";
-import { listAll } from "./storage.ts";
-import { describeStorage } from "./storage.test-utils.ts";
+import { listAll, describeStorage } from "./storage.test-utils.ts";
 
 const client = testClient(inject("s3Endpoint"));
 

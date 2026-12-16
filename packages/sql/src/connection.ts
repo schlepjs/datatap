@@ -24,7 +24,10 @@ export const sqlConnection = Effect.gen(function* () {
   const { dialect } = driver;
 
   const executeAll = (statements: ReadonlyArray<SqlStatement>) =>
-    Effect.forEach(statements, (statement) => driver.execute(statement), { discard: true });
+    Effect.forEach(statements, (statement) => driver.execute(statement), {
+      concurrency: 1,
+      discard: true,
+    });
 
   const storedState = (table: string) =>
     driver.query(readState(dialect, table)).pipe(

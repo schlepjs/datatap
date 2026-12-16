@@ -16,7 +16,7 @@ export class FileReader extends Context.Service<
       end: number,
     ) => Effect.Effect<Uint8Array, DriverError>;
   }
->()("@datatap/filesystem/FileReader") {}
+>()("@datatap/filesystem/reader/FileReader") {}
 
 export const fileReader = (storage: ReadableStorage) =>
   Layer.succeed(FileReader, {

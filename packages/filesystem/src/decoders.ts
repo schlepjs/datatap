@@ -1,5 +1,5 @@
 import { attempt, attemptPromise, DriverError, run } from "@datatap/core/internal";
-import { Effect, Predicate, Stream } from "effect";
+import { Effect, Predicate, Schema, Stream } from "effect";
 import { parquetMetadataAsync, parquetReadObjects, snappyUncompress } from "hyparquet";
 
 import { AvroError, avroSplitter } from "./avro.ts";
@@ -107,6 +107,12 @@ const csvRows = (file: FileRef, { csv, chunkSize }: DecodeSettings): Rows =>
     }),
   );
 
+const parseJsonObject = (text: string): object | undefined => {
+  const value: unknown = JSON.parse(text, safeIntegers);
+
+  return Predicate.isObject(value) ? value : undefined;
+};
+
 const jsonlRows = (file: FileRef, { chunkSize }: DecodeSettings): Rows =>
   Stream.unwrap(
     Effect.sync(() => {
@@ -124,11 +130,7 @@ const jsonlRows = (file: FileRef, { chunkSize }: DecodeSettings): Rows =>
           }
 
           const parsed = yield* Effect.try({
-            try: () => {
-              const value: unknown = JSON.parse(text, safeIntegers);
-
-              return Predicate.isObject(value) ? value : undefined;
-            },
+            try: () => parseJsonObject(text),
             catch: (cause) =>
               dataFault(
                 file,
@@ -188,14 +190,11 @@ const parquetRows = (file: FileRef): Rows =>
   );
 
 const inflate = (data: Uint8Array) =>
-  attemptPromise(
-    async () =>
-      new Uint8Array(
-        await new Response(
-          new Blob([data.slice()]).stream().pipeThrough(new DecompressionStream("deflate-raw")),
-        ).arrayBuffer(),
-      ),
-  );
+  attemptPromise(() =>
+    new Response(
+      new Blob([data.slice()]).stream().pipeThrough(new DecompressionStream("deflate-raw")),
+    ).arrayBuffer(),
+  ).pipe(Effect.map((buffer) => new Uint8Array(buffer)));
 
 const SNAPPY_CRC_BYTES = 4;
 
@@ -238,7 +237,7 @@ const avroRows = (file: FileRef, { chunkSize }: DecodeSettings): Rows =>
         Effect.try({
           try: run,
           catch: (cause) =>
-            cause instanceof AvroError
+            Schema.is(AvroError)(cause)
               ? dataFault(file, `${file.location} ${cause.reason}`, cause.hint)
               : new DriverError({ cause }),
         });

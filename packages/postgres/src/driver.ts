@@ -13,6 +13,8 @@ const FIRST_VERSION_CHECKING_CLOSED_CONNECTIONS = 140_000;
 
 const LOCK = "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))";
 
+const lockKey = (parts: ReadonlyArray<string>) => JSON.stringify(parts);
+
 export const postgresDriver = (location: PostgresLocation, schema: string) =>
   Layer.effect(
     SqlDriver,
@@ -27,7 +29,7 @@ export const postgresDriver = (location: PostgresLocation, schema: string) =>
         (version.rows[0]?.version ?? 0) >= FIRST_VERSION_CHECKING_CLOSED_CONNECTIONS;
 
       yield* run("BEGIN");
-      yield* run(LOCK, [JSON.stringify(["datatap-setup", schema])]);
+      yield* run(LOCK, [lockKey(["datatap-setup", schema])]);
       yield* run(`CREATE SCHEMA IF NOT EXISTS ${quote(schema)}`);
       yield* run(createStateTable(dialect).sql);
       yield* run("COMMIT");
@@ -49,7 +51,7 @@ export const postgresDriver = (location: PostgresLocation, schema: string) =>
             );
           }
 
-          yield* run(LOCK, [JSON.stringify(["datatap-table", schema, table])]);
+          yield* run(LOCK, [lockKey(["datatap-table", schema, table])]);
 
           return transaction;
         },

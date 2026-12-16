@@ -42,16 +42,16 @@ type GeneratedRow = typeof GeneratedRow.Type;
 const engineRow = ({ tags, ...row }: GeneratedRow): Row =>
   tags === undefined || tags === null ? row : { ...row, tags: JSON.stringify(tags) };
 
-const encoded = async (format: FileFormat, rows: ReadonlyArray<Row>) => {
+const encoded = Effect.fnUntraced(function* (format: FileFormat, rows: ReadonlyArray<Row>) {
   const encoder = createEncoder(format, table, false);
-  const body = await encoder.encode(table, rows);
-  const footer = await encoder.finish();
+  const body = yield* encoder.encode(table, rows);
+  const footer = yield* encoder.finish;
   const file = new Uint8Array(body.length + footer.length);
   file.set(body);
   file.set(footer, body.length);
 
   return file;
-};
+});
 
 const readParquet = async (file: Uint8Array) =>
   parquetReadObjects({ file: file.slice().buffer, utf8: true });
@@ -90,9 +90,8 @@ describe("file encoders", () => {
     [Rows],
     ([rows]) =>
       Effect.gen(function* () {
-        const read = yield* Effect.promise(async () =>
-          readParquet(await encoded("parquet", rows.map(engineRow))),
-        );
+        const file = yield* encoded("parquet", rows.map(engineRow));
+        const read = yield* Effect.promise(() => readParquet(file));
 
         expect(read).toStrictEqual(rows.map(expectedParquet));
       }),
@@ -103,7 +102,7 @@ describe("file encoders", () => {
     [Rows],
     ([rows]) =>
       Effect.gen(function* () {
-        const file = yield* Effect.promise(() => encoded("jsonl", rows.map(engineRow)));
+        const file = yield* encoded("jsonl", rows.map(engineRow));
 
         expect(readJsonLines(file)).toStrictEqual(rows.map(expectedJsonLine));
       }),

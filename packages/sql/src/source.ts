@@ -8,8 +8,7 @@ import type {
   ResourceItems,
   Writes,
 } from "@datatap/core";
-import { LOAD_ID_COLUMN, run } from "@datatap/core/internal";
-import type { DriverError } from "@datatap/core/internal";
+import { DriverError, LOAD_ID_COLUMN, attempt, run } from "@datatap/core/internal";
 import { Context, Effect, Layer, Predicate, Stream } from "effect";
 
 import { discover } from "./discover.ts";
@@ -188,17 +187,25 @@ export const sqlSource = (options: SqlSourceOptions): SqlSource => {
 
   return {
     table,
-    tables: async (tablesOptions = {}) => {
-      const found = await run(listTables).catch((error: unknown) => {
-        throw readError("*", "Listing the tables", error);
-      });
-      const discovery = discover(found, tablesOptions.configure);
+    tables: (tablesOptions = {}) =>
+      run(
+        listTables.pipe(
+          Effect.mapError(
+            (error) =>
+              new DriverError({ cause: readError("*", "Listing the tables", error.cause) }),
+          ),
+          Effect.flatMap((found) =>
+            attempt(() => {
+              const discovery = discover(found, tablesOptions.configure);
 
-      if (discovery.kind === "invalid") {
-        throw dataFault(options.name, discovery.table, discovery.message, discovery.hint);
-      }
+              if (discovery.kind === "invalid") {
+                throw dataFault(options.name, discovery.table, discovery.message, discovery.hint);
+              }
 
-      return discovery.tables.map((entry) => table(entry.name, entry.options));
-    },
+              return discovery.tables.map((entry) => table(entry.name, entry.options));
+            }),
+          ),
+        ),
+      ),
   };
 };

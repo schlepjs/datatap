@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 export type SqliteLocation = { readonly path: string } | { readonly database: DatabaseSync };
 
 export class SqliteDatabase extends Context.Service<SqliteDatabase, DatabaseSync>()(
-  "@datatap/sqlite/SqliteDatabase",
+  "@datatap/sqlite/connection/SqliteDatabase",
 ) {
   static readonly layer = (location: SqliteLocation) =>
     Layer.effect(

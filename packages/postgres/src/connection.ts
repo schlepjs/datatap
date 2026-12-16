@@ -17,7 +17,7 @@ export class PostgresClient extends Context.Service<
     readonly destroy: Effect.Effect<void>;
     readonly destroyed: Effect.Effect<boolean>;
   }
->()("@datatap/postgres/PostgresClient") {
+>()("@datatap/postgres/connection/PostgresClient") {
   static readonly layer = (location: PostgresLocation) =>
     Layer.effect(
       PostgresClient,

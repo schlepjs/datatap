@@ -1,4 +1,7 @@
 import type { FailureClassification } from "@datatap/core";
+import { DriverError } from "@datatap/core/internal";
+import { Stream } from "effect";
+import type { Effect } from "effect";
 
 export interface StoredObject {
   readonly body: Uint8Array;
@@ -32,12 +35,5 @@ export interface Storage {
   readonly classify?: ((error: unknown) => FailureClassification | undefined) | undefined;
 }
 
-export const listAll = async <A>(items: AsyncIterable<A>) => {
-  const collected: Array<A> = [];
-
-  for await (const item of items) {
-    collected.push(item);
-  }
-
-  return collected;
-};
+export const listAll = <A>(items: AsyncIterable<A>): Effect.Effect<ReadonlyArray<A>, DriverError> =>
+  Stream.runCollect(Stream.fromAsyncIterable(items, (cause) => new DriverError({ cause })));

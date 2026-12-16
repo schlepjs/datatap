@@ -1,11 +1,11 @@
 description: Revert of the fresh-schema fix: the Postgres destination creates its schema and state table without the setup lock.
 --- a/packages/postgres/src/driver.ts
 +++ b/packages/postgres/src/driver.ts
-@@ -67,7 +67,6 @@ export const postgresDriver = (source: PostgresSource, schema: string) =>
+@@ -28,7 +28,6 @@ export const postgresDriver = (location: PostgresLocation, schema: string) =>
          (version.rows[0]?.version ?? 0) >= FIRST_VERSION_CHECKING_CLOSED_CONNECTIONS;
  
        yield* run("BEGIN");
--      yield* run(LOCK, [JSON.stringify(["datatap-setup", schema])]);
+-      yield* run(LOCK, [lockKey(["datatap-setup", schema])]);
        yield* run(`CREATE SCHEMA IF NOT EXISTS ${quote(schema)}`);
        yield* run(createStateTable(dialect).sql);
        yield* run("COMMIT");

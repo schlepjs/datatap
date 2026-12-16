@@ -26,9 +26,12 @@ export class SqlDriver extends Context.Service<
     ) => Effect.Effect<void, DriverError>;
     readonly open: (table: string) => Effect.Effect<OpenTransaction, DriverError>;
   }
->()("@datatap/sql/SqlDriver") {}
+>()("@datatap/sql/driver/SqlDriver") {}
 
 export const writeWithStatements =
   (dialect: SqlDialect, execute: (statement: SqlStatement) => Effect.Effect<void, DriverError>) =>
   (table: TableSchema, rows: ReadonlyArray<Row>, mode: "insert" | "upsert") =>
-    Effect.forEach(writeRows(dialect, table, rows, mode), execute, { discard: true });
+    Effect.forEach(writeRows(dialect, table, rows, mode), execute, {
+      concurrency: 1,
+      discard: true,
+    });

@@ -6,7 +6,7 @@ import { BACKENDS } from "./backends.test-utils.ts";
 import type { FileFormat } from "./encoding.ts";
 import { filesystem } from "./filesystem.ts";
 import { manifestOf, readFiles } from "./filesystem.test-utils.ts";
-import { listAll } from "./storage.ts";
+import { listAll } from "./storage.test-utils.ts";
 import type { Storage } from "./storage.ts";
 
 const FORMATS: ReadonlyArray<FileFormat> = ["jsonl", "parquet"];

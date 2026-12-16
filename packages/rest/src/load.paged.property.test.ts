@@ -106,22 +106,14 @@ const collectFrom = (
   resumeFrom: string | undefined,
   setEstimatedTotal: (count: number) => void,
 ) =>
-  Effect.tryPromise(async () => {
-    const items: Array<unknown> = [];
-
-    for await (const item of Stream.toAsyncIterable(
-      loadPages(plan, {
-        lastValue: undefined,
-        resumeFrom,
-        signal: liveSignal(),
-        setEstimatedTotal,
-      }),
-    )) {
-      items.push(item);
-    }
-
-    return items;
-  });
+  Stream.runCollect(
+    loadPages(plan, {
+      lastValue: undefined,
+      resumeFrom,
+      signal: liveSignal(),
+      setEstimatedTotal,
+    }),
+  );
 
 const collect = (resumeFrom: string | undefined, setEstimatedTotal: (count: number) => void) =>
   collectFrom(
@@ -147,8 +139,10 @@ describe("loadPages with a plan of its own", () => {
         const items = yield* collect(undefined, (count) => totals.push(count));
         const shaped = shapeOf(items);
         const positions = items.flatMap((item) => positionValueOf(item) ?? []);
-        const resumed = yield* Effect.forEach(positions, (position) =>
-          collect(position, () => undefined).pipe(Effect.map(shapeOf)),
+        const resumed = yield* Effect.forEach(
+          positions,
+          (position) => collect(position, () => undefined).pipe(Effect.map(shapeOf)),
+          { concurrency: 1 },
         );
 
         expect({
@@ -178,7 +172,10 @@ describe("loadPages with a plan of its own", () => {
         const error = yield* Effect.flip(collect(undefined, () => undefined));
 
         expect(error).toMatchObject({
-          cause: { _tag: "HttpError", status: 200, kind: "data", hint: "Check the query." },
+          _tag: "HttpError",
+          status: 200,
+          kind: "data",
+          hint: "Check the query.",
         });
       }),
     { arbitrary: { runs: 15 } },
@@ -200,11 +197,9 @@ describe("loadPages with a plan of its own", () => {
         );
 
         expect(error).toMatchObject({
-          cause: {
-            _tag: "ResponseError",
-            url: API,
-            message: `Resource "things" cannot build ${what}: ${message}.`,
-          },
+          _tag: "ResponseError",
+          url: API,
+          message: `Resource "things" cannot build ${what}: ${message}.`,
         });
       }),
     { arbitrary: { runs: 10 } },
@@ -229,11 +224,9 @@ describe("loadPages with a plan of its own", () => {
         );
 
         expect(error).toMatchObject({
-          cause: {
-            _tag: "ResponseError",
-            url: FIRST_PAGE,
-            message: `Resource "children" cannot build ${what} from the parent record fetched from ${FIRST_PAGE}: ${message}.`,
-          },
+          _tag: "ResponseError",
+          url: FIRST_PAGE,
+          message: `Resource "children" cannot build ${what} from the parent record fetched from ${FIRST_PAGE}: ${message}.`,
         });
       }),
     { arbitrary: { runs: 10 } },

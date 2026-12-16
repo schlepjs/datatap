@@ -2,8 +2,17 @@ import { Predicate } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
 import { PART_SIZE } from "./s3.ts";
-import { listAll } from "./storage.ts";
 import type { Storage } from "./storage.ts";
+
+export const listAll = async <A>(items: AsyncIterable<A>) => {
+  const collected: Array<A> = [];
+
+  for await (const item of items) {
+    collected.push(item);
+  }
+
+  return collected;
+};
 
 const bytes = (value: string) => new TextEncoder().encode(value);
 

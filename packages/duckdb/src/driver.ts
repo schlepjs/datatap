@@ -1,4 +1,4 @@
-import { attemptPromise } from "@datatap/core/internal";
+import { attempt, attemptPromise, decodeOrFail } from "@datatap/core/internal";
 import { createStateTable, SqlDriver } from "@datatap/sql";
 import type { OpenTransaction, SqlStatement } from "@datatap/sql";
 import { Effect, Exit, Layer, Schema, Scope } from "effect";
@@ -11,7 +11,7 @@ import { locksOf } from "./locks.ts";
 
 const DatabaseFile = Schema.Tuple([Schema.Struct({ path: Schema.NullOr(Schema.String) })]);
 
-const decodeDatabaseFile = Schema.decodeUnknownSync(DatabaseFile);
+const decodeDatabaseFile = decodeOrFail(DatabaseFile);
 
 export const duckdbDriver = (location: DuckdbLocation) =>
   Layer.effect(
@@ -25,20 +25,15 @@ export const duckdbDriver = (location: DuckdbLocation) =>
           Effect.asVoid,
         );
       const query = (statement: SqlStatement) =>
-        attemptPromise(async () => {
-          const result = await connection.runAndReadAll(statement.sql, [...statement.values]);
-
-          return result.getRowObjectsJson();
-        });
-
-      const file = yield* attemptPromise(async () => {
-        const result = await connection.runAndReadAll(
-          "SELECT path FROM duckdb_databases() WHERE database_name = current_database()",
+        attemptPromise(() => connection.runAndReadAll(statement.sql, [...statement.values])).pipe(
+          Effect.flatMap((result) => attempt(() => result.getRowObjectsJson())),
         );
-        const [database] = decodeDatabaseFile(result.getRowObjectsJson());
 
-        return database.path;
+      const databaseRows = yield* query({
+        sql: "SELECT path FROM duckdb_databases() WHERE database_name = current_database()",
+        values: [],
       });
+      const [{ path: file }] = yield* decodeDatabaseFile(databaseRows);
       const locks = yield* locksOf(instance, file);
 
       yield* locks.setup.withPermit(execute(createStateTable(duckdbDialect)));

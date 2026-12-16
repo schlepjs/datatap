@@ -8,6 +8,8 @@ export type CachedRow = typeof CachedRowJson.Type;
 
 export const decodeRow = Schema.decodeUnknownSync(CachedRowJson);
 
+export const decodeRowEffect = Schema.decodeUnknownEffect(CachedRowJson);
+
 export const inUtc = (type: ColumnType, value: Row[string] | undefined) =>
   type === "timestamp" && typeof value === "string" ? toUtcTimestamp(value) : value;
 

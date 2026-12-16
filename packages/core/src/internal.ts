@@ -1,4 +1,4 @@
-import { Cause, Effect, Exit, Random, Schema, Scope } from "effect";
+import { Cause, Effect, Exit, Option, Random, Schema, Scope } from "effect";
 
 import type { Destination, Row, SchemaChange } from "./destination.ts";
 import { DescribedError } from "./errors.ts";
@@ -26,7 +26,7 @@ const hexChunk = Random.nextIntBetween(0, HEX_HALF).pipe(
   Effect.map((part) => part.toString(16).padStart(6, "0")),
 );
 
-export const newTransactionId = Effect.all([hexChunk, hexChunk]).pipe(
+export const newTransactionId = Effect.all([hexChunk, hexChunk], { concurrency: 1 }).pipe(
   Effect.map(([left, right]) => `${left}${right}`),
 );
 
@@ -75,8 +75,22 @@ export interface EffectConnection {
   readonly begin: Operation<EffectTransaction>;
 }
 
+const unwrapExit = <A>(exit: Exit.Exit<A, DriverError>): A => {
+  if (Exit.isSuccess(exit)) {
+    return exit.value;
+  }
+
+  const failure = Cause.findErrorOption(exit.cause);
+
+  if (Option.isSome(failure)) {
+    throw failure.value.cause;
+  }
+
+  throw Cause.squash(exit.cause);
+};
+
 export const run = <A>(operation: Operation<A>) =>
-  Effect.runPromise(operation.pipe(Effect.mapError(({ cause }) => cause)));
+  Effect.runPromiseExit(operation).then(unwrapExit);
 
 const untilAborted = async <A>(
   waitingFor: string,
@@ -86,16 +100,14 @@ const untilAborted = async <A>(
 ) => {
   const exit = await Effect.runPromiseExit(operation, { signal, ...options });
 
-  return run(
-    Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
-      ? new DriverError({
-          cause: new DescribedError({
-            message: `Cancelled while waiting ${waitingFor}.`,
-            cause: signal.reason,
-          }),
-        })
-      : exit,
-  );
+  if (Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)) {
+    throw new DescribedError({
+      message: `Cancelled while waiting ${waitingFor}.`,
+      cause: signal.reason,
+    });
+  }
+
+  return unwrapExit(exit);
 };
 
 export const fromEffect = (

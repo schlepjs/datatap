@@ -9,6 +9,7 @@ import {
   fromEffect,
   hasNoRows,
   observeInState,
+  run,
 } from "./internal.ts";
 import type { EffectConnection, EffectTransaction } from "./internal.ts";
 
@@ -66,6 +67,12 @@ describe("attempt", () => {
       expect(error.cause).toBe(cause);
     }),
   );
+
+  it("rejects with the defect when run encounters a die", async () => {
+    const defect = new Error("unexpected defect");
+
+    await expect(run(Effect.die(defect))).rejects.toBe(defect);
+  });
 });
 
 describe("the answers of a destination that cannot look at its table", () => {

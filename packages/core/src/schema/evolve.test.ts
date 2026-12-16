@@ -148,10 +148,13 @@ describe("evolveTable", () => {
         "_datatap_version",
         "_datatap_stage_row",
       ];
-      const messages = yield* Effect.forEach(reserved, (column) =>
-        Effect.flip(evolveTable(undefined, issues, records({ id: 1, [column]: "x" }), "l")).pipe(
-          Effect.map(({ message }) => message),
-        ),
+      const messages = yield* Effect.forEach(
+        reserved,
+        (column) =>
+          Effect.flip(evolveTable(undefined, issues, records({ id: 1, [column]: "x" }), "l")).pipe(
+            Effect.map(({ message }) => message),
+          ),
+        { concurrency: 1 },
       );
 
       expect(messages).toStrictEqual(
