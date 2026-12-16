@@ -1,5 +1,22 @@
 # @datatap/mysql
 
+## 0.4.0
+
+### Minor Changes
+
+- [#99](https://github.com/schlepjs/datatap/pull/99) [`b062e4a`](https://github.com/schlepjs/datatap/commit/b062e4a7ab56d391abb75120d846c9c75fefebed) Thanks [@Dolevkle](https://github.com/Dolevkle)! - `sqliteSource`, `postgresSource`, `mysqlSource` and `duckdbSource` have a `tables({ configure })` method that reads the database catalog and returns one resource per base table, so `await tap.run(await shop.tables())` copies a database. A table with a primary key is a `merge` resource on that key, in key order, and a table without one is `replace`, or `append` when `configure` gives it a cursor. `configure(table)` receives a `DiscoveredTable` (`name`, `primaryKey`, `columns` with their `nullable` flag) and returns that table's options, which are spread over the defaults, or `false` to skip it. No cursor is ever guessed: set one with `configure`. `tables()` rejects with a `data` `SqlReadError` before building anything when a cursor names a column the table lacks (with the nearest real column in the hint) or a column that can be NULL. Views, multiple schemas and datatap's own `_datatap_` tables are left out.
+
+  `@datatap/sql`: `SqlReader` has a required `tables` (a catalog query that returns `DiscoveredTable`s). A custom reader built on the kit must provide it. `DiscoveredTable` is exported from `@datatap/sql` and from each database package.
+
+### Patch Changes
+
+- [#97](https://github.com/schlepjs/datatap/pull/97) [`188f752`](https://github.com/schlepjs/datatap/commit/188f752e82c81932e91a003dfb40f6432c596bd1) Thanks [@Dolevkle](https://github.com/Dolevkle)! - The MySQL commit no longer reads the table's columns again before it applies schema changes. The engine already looks at the table under the table lock and passes on only a missing table or column, so a commit sends one query fewer per schema change. A column with the wrong type still fails the run, with the engine's message.
+
+- [#105](https://github.com/schlepjs/datatap/pull/105) [`ec60089`](https://github.com/schlepjs/datatap/commit/ec60089cb9fe089bb26bef5f1359e910f34c9b40) Thanks [@Dolevkle](https://github.com/Dolevkle)! - A timestamp whose offset puts its instant before year 1 in UTC, such as `0001-01-01T15:58:59+15:59`, is now text and no longer a timestamp. Before, core accepted it and wrote it as a year 0000 UTC string that it could not read back, so the JSON Lines destination stored a `timestamp` value that was not a timestamp. In a column that already holds timestamps, such a value now goes to the column's text variant, as any other text does, and it cannot be a timestamp primary key.
+- Updated dependencies [[`b062e4a`](https://github.com/schlepjs/datatap/commit/b062e4a7ab56d391abb75120d846c9c75fefebed), [`5b27bd1`](https://github.com/schlepjs/datatap/commit/5b27bd1b0ba9c33dba1c52a7768f3f47efeb3974), [`73814a8`](https://github.com/schlepjs/datatap/commit/73814a8b780ddd3e1b725bad1c887975bd319c73), [`ec60089`](https://github.com/schlepjs/datatap/commit/ec60089cb9fe089bb26bef5f1359e910f34c9b40)]:
+  - @datatap/sql@0.4.0
+  - @datatap/core@0.4.0
+
 ## 0.3.0
 
 ### Patch Changes

@@ -1,5 +1,13 @@
 # @datatap/rest
 
+## 0.4.0
+
+### Patch Changes
+
+- [#100](https://github.com/schlepjs/datatap/pull/100) [`5b27bd1`](https://github.com/schlepjs/datatap/commit/5b27bd1b0ba9c33dba1c52a7768f3f47efeb3974) Thanks [@Dolevkle](https://github.com/Dolevkle)! - Speed up hot paths across schema inference, incremental cursor tracking, CSV and JSON Lines I/O, GraphQL connection paging, and SQL batch writes; share timestamp parsing, identifier quoting, and state decoding helpers across packages; validate calendar dates in SQLite timestamp normalization; reject GraphQL resources passed as REST parents; and avoid double-closing DuckDB appenders.
+- Updated dependencies [[`5b27bd1`](https://github.com/schlepjs/datatap/commit/5b27bd1b0ba9c33dba1c52a7768f3f47efeb3974), [`73814a8`](https://github.com/schlepjs/datatap/commit/73814a8b780ddd3e1b725bad1c887975bd319c73), [`ec60089`](https://github.com/schlepjs/datatap/commit/ec60089cb9fe089bb26bef5f1359e910f34c9b40)]:
+  - @datatap/core@0.4.0
+
 ## 0.3.0
 
 ### Patch Changes

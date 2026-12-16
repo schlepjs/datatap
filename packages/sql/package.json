@@ -1,6 +1,6 @@
 {
   "name": "@datatap/sql",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Shared kit behind datatap's SQL destinations and sources: statement builders, a dialect, the transaction state machine, and keyset paging. For datatap's own packages, with no semver promise.",
   "license": "MIT",
   "repository": {

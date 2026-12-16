@@ -1,6 +1,6 @@
 {
   "name": "@datatap/filesystem",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Filesystem destination and file source for datatap: writes JSON Lines or Parquet files, and reads CSV, JSON Lines, Parquet or Avro files, on a local directory or S3-compatible object storage.",
   "license": "MIT",
   "repository": {

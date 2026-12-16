@@ -1,5 +1,19 @@
 # @datatap/sql
 
+## 0.4.0
+
+### Minor Changes
+
+- [#99](https://github.com/schlepjs/datatap/pull/99) [`b062e4a`](https://github.com/schlepjs/datatap/commit/b062e4a7ab56d391abb75120d846c9c75fefebed) Thanks [@Dolevkle](https://github.com/Dolevkle)! - `sqliteSource`, `postgresSource`, `mysqlSource` and `duckdbSource` have a `tables({ configure })` method that reads the database catalog and returns one resource per base table, so `await tap.run(await shop.tables())` copies a database. A table with a primary key is a `merge` resource on that key, in key order, and a table without one is `replace`, or `append` when `configure` gives it a cursor. `configure(table)` receives a `DiscoveredTable` (`name`, `primaryKey`, `columns` with their `nullable` flag) and returns that table's options, which are spread over the defaults, or `false` to skip it. No cursor is ever guessed: set one with `configure`. `tables()` rejects with a `data` `SqlReadError` before building anything when a cursor names a column the table lacks (with the nearest real column in the hint) or a column that can be NULL. Views, multiple schemas and datatap's own `_datatap_` tables are left out.
+
+  `@datatap/sql`: `SqlReader` has a required `tables` (a catalog query that returns `DiscoveredTable`s). A custom reader built on the kit must provide it. `DiscoveredTable` is exported from `@datatap/sql` and from each database package.
+
+### Patch Changes
+
+- [#100](https://github.com/schlepjs/datatap/pull/100) [`5b27bd1`](https://github.com/schlepjs/datatap/commit/5b27bd1b0ba9c33dba1c52a7768f3f47efeb3974) Thanks [@Dolevkle](https://github.com/Dolevkle)! - Speed up hot paths across schema inference, incremental cursor tracking, CSV and JSON Lines I/O, GraphQL connection paging, and SQL batch writes; share timestamp parsing, identifier quoting, and state decoding helpers across packages; validate calendar dates in SQLite timestamp normalization; reject GraphQL resources passed as REST parents; and avoid double-closing DuckDB appenders.
+- Updated dependencies [[`5b27bd1`](https://github.com/schlepjs/datatap/commit/5b27bd1b0ba9c33dba1c52a7768f3f47efeb3974), [`73814a8`](https://github.com/schlepjs/datatap/commit/73814a8b780ddd3e1b725bad1c887975bd319c73), [`ec60089`](https://github.com/schlepjs/datatap/commit/ec60089cb9fe089bb26bef5f1359e910f34c9b40)]:
+  - @datatap/core@0.4.0
+
 ## 0.3.0
 
 ### Minor Changes
