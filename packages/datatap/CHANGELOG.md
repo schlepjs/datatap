@@ -1,5 +1,32 @@
 # datatap
 
+## 0.4.0
+
+### Minor Changes
+
+- [#106](https://github.com/schlepjs/datatap/pull/106) [`ec83442`](https://github.com/schlepjs/datatap/commit/ec83442e2a86b0299d4aaa2150222787e5f995aa) Thanks [@Dolevkle](https://github.com/Dolevkle)! - `filesystemSource().files()` reads Avro object container files (`.avro`, or `format: "avro"`) with the `null`, `deflate` and `snappy` codecs, one block at a time, so a file does not have to fit in memory. Each field becomes a plain value: a `long` outside the safe integer range is a `bigint`, `bytes` and `fixed` are base64 text, a union is the value that was written, `timestamp-millis`, `timestamp-micros` and `timestamp-nanos` are UTC text with six fraction digits, `date` is `YYYY-MM-DD`, and `decimal` is exact decimal text. A file that is cut short, a damaged block, an invalid schema, another codec or a single Avro message that is not a container file fails the run with an error that names the file. The CRC that follows each snappy block is not checked, and an array or block of zero-width items that is longer than the rest of its block is rejected.
+
+- [#99](https://github.com/schlepjs/datatap/pull/99) [`b062e4a`](https://github.com/schlepjs/datatap/commit/b062e4a7ab56d391abb75120d846c9c75fefebed) Thanks [@Dolevkle](https://github.com/Dolevkle)! - `sqliteSource`, `postgresSource`, `mysqlSource` and `duckdbSource` have a `tables({ configure })` method that reads the database catalog and returns one resource per base table, so `await tap.run(await shop.tables())` copies a database. A table with a primary key is a `merge` resource on that key, in key order, and a table without one is `replace`, or `append` when `configure` gives it a cursor. `configure(table)` receives a `DiscoveredTable` (`name`, `primaryKey`, `columns` with their `nullable` flag) and returns that table's options, which are spread over the defaults, or `false` to skip it. No cursor is ever guessed: set one with `configure`. `tables()` rejects with a `data` `SqlReadError` before building anything when a cursor names a column the table lacks (with the nearest real column in the hint) or a column that can be NULL. Views, multiple schemas and datatap's own `_datatap_` tables are left out.
+
+  `@datatap/sql`: `SqlReader` has a required `tables` (a catalog query that returns `DiscoveredTable`s). A custom reader built on the kit must provide it. `DiscoveredTable` is exported from `@datatap/sql` and from each database package.
+
+- [#103](https://github.com/schlepjs/datatap/pull/103) [`73814a8`](https://github.com/schlepjs/datatap/commit/73814a8b780ddd3e1b725bad1c887975bd319c73) Thanks [@Dolevkle](https://github.com/Dolevkle)! - `postgresSource(...).changes(name, { primaryKey, publication })` follows a Postgres table through logical decoding, so a row deleted in the source is removed from the destination and an update needs no timestamp column. The first run creates a replication slot when there is none and reads the table, no run drops or recreates a slot, a run moves a slot only to a position the destination has committed and fails when it finds the slot ahead of that position, and each later run applies the inserts, updates, deletes and primary key changes since the last committed run as a `merge`. Rows carry an `_lsn` column that is the resource's cursor. It needs `wal_level = logical` and a publication, keeps one slot per table, fails a TRUNCATE with a hint to run with `fullRefresh: true`, and reads at most `maxChanges` (10,000) changes per run. `@datatap/core/internal` exports `positionOf` and `cursorMark`.
+
+### Patch Changes
+
+- [#105](https://github.com/schlepjs/datatap/pull/105) [`ec60089`](https://github.com/schlepjs/datatap/commit/ec60089cb9fe089bb26bef5f1359e910f34c9b40) Thanks [@Dolevkle](https://github.com/Dolevkle)! - A timestamp whose offset puts its instant before year 1 in UTC, such as `0001-01-01T15:58:59+15:59`, is now text and no longer a timestamp. Before, core accepted it and wrote it as a year 0000 UTC string that it could not read back, so the JSON Lines destination stored a `timestamp` value that was not a timestamp. In a column that already holds timestamps, such a value now goes to the column's text variant, as any other text does, and it cannot be a timestamp primary key.
+- Updated dependencies [[`ec83442`](https://github.com/schlepjs/datatap/commit/ec83442e2a86b0299d4aaa2150222787e5f995aa), [`b5b73ba`](https://github.com/schlepjs/datatap/commit/b5b73bac816b7a3b9c6f775e730ed55417b23884), [`b062e4a`](https://github.com/schlepjs/datatap/commit/b062e4a7ab56d391abb75120d846c9c75fefebed), [`5b27bd1`](https://github.com/schlepjs/datatap/commit/5b27bd1b0ba9c33dba1c52a7768f3f47efeb3974), [`188f752`](https://github.com/schlepjs/datatap/commit/188f752e82c81932e91a003dfb40f6432c596bd1), [`73814a8`](https://github.com/schlepjs/datatap/commit/73814a8b780ddd3e1b725bad1c887975bd319c73), [`ec60089`](https://github.com/schlepjs/datatap/commit/ec60089cb9fe089bb26bef5f1359e910f34c9b40)]:
+  - @datatap/filesystem@0.4.0
+  - @datatap/clickhouse@0.4.0
+  - @datatap/sqlite@0.4.0
+  - @datatap/postgres@0.4.0
+  - @datatap/mysql@0.4.0
+  - @datatap/duckdb@0.4.0
+  - @datatap/core@0.4.0
+  - @datatap/rest@0.4.0
+  - @datatap/graphql@0.4.0
+  - @datatap/redis@0.4.0
+
 ## 0.3.0
 
 ### Minor Changes

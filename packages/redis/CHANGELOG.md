@@ -1,5 +1,12 @@
 # @datatap/redis
 
+## 0.4.0
+
+### Patch Changes
+
+- Updated dependencies [[`5b27bd1`](https://github.com/schlepjs/datatap/commit/5b27bd1b0ba9c33dba1c52a7768f3f47efeb3974), [`73814a8`](https://github.com/schlepjs/datatap/commit/73814a8b780ddd3e1b725bad1c887975bd319c73), [`ec60089`](https://github.com/schlepjs/datatap/commit/ec60089cb9fe089bb26bef5f1359e910f34c9b40)]:
+  - @datatap/core@0.4.0
+
 ## 0.3.0
 
 ### Patch Changes

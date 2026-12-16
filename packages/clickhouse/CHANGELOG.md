@@ -1,5 +1,13 @@
 # @datatap/clickhouse
 
+## 0.4.0
+
+### Patch Changes
+
+- [#102](https://github.com/schlepjs/datatap/pull/102) [`b5b73ba`](https://github.com/schlepjs/datatap/commit/b5b73bac816b7a3b9c6f775e730ed55417b23884) Thanks [@Dolevkle](https://github.com/Dolevkle)! - A ClickHouse run no longer stores converted values when someone retypes a column of its table while it runs. The transaction used to read the table's columns at its claim and copy the table into its stage only at the first write, so a column retyped in between (for example to `Nullable(Int8)`) was copied too, and the commit stored `NULL` for 300. The run now creates its stage right after the claim and checks the stage's columns, so a retype before that check fails the run with a `DataError` that names the column, and a retype after it fails the commit with `CommitNotApplied`. A run that writes nothing drops its empty stage at the commit and records no pending move. The hint of `CommitNotApplied` now says to put the columns back when the table changed during the run.
+- Updated dependencies [[`5b27bd1`](https://github.com/schlepjs/datatap/commit/5b27bd1b0ba9c33dba1c52a7768f3f47efeb3974), [`73814a8`](https://github.com/schlepjs/datatap/commit/73814a8b780ddd3e1b725bad1c887975bd319c73), [`ec60089`](https://github.com/schlepjs/datatap/commit/ec60089cb9fe089bb26bef5f1359e910f34c9b40)]:
+  - @datatap/core@0.4.0
+
 ## 0.3.0
 
 ### Minor Changes

@@ -1,5 +1,15 @@
 # @datatap/core
 
+## 0.4.0
+
+### Patch Changes
+
+- [#100](https://github.com/schlepjs/datatap/pull/100) [`5b27bd1`](https://github.com/schlepjs/datatap/commit/5b27bd1b0ba9c33dba1c52a7768f3f47efeb3974) Thanks [@Dolevkle](https://github.com/Dolevkle)! - Speed up hot paths across schema inference, incremental cursor tracking, CSV and JSON Lines I/O, GraphQL connection paging, and SQL batch writes; share timestamp parsing, identifier quoting, and state decoding helpers across packages; validate calendar dates in SQLite timestamp normalization; reject GraphQL resources passed as REST parents; and avoid double-closing DuckDB appenders.
+
+- [#103](https://github.com/schlepjs/datatap/pull/103) [`73814a8`](https://github.com/schlepjs/datatap/commit/73814a8b780ddd3e1b725bad1c887975bd319c73) Thanks [@Dolevkle](https://github.com/Dolevkle)! - `postgresSource(...).changes(name, { primaryKey, publication })` follows a Postgres table through logical decoding, so a row deleted in the source is removed from the destination and an update needs no timestamp column. The first run creates a replication slot when there is none and reads the table, no run drops or recreates a slot, a run moves a slot only to a position the destination has committed and fails when it finds the slot ahead of that position, and each later run applies the inserts, updates, deletes and primary key changes since the last committed run as a `merge`. Rows carry an `_lsn` column that is the resource's cursor. It needs `wal_level = logical` and a publication, keeps one slot per table, fails a TRUNCATE with a hint to run with `fullRefresh: true`, and reads at most `maxChanges` (10,000) changes per run. `@datatap/core/internal` exports `positionOf` and `cursorMark`.
+
+- [#105](https://github.com/schlepjs/datatap/pull/105) [`ec60089`](https://github.com/schlepjs/datatap/commit/ec60089cb9fe089bb26bef5f1359e910f34c9b40) Thanks [@Dolevkle](https://github.com/Dolevkle)! - A timestamp whose offset puts its instant before year 1 in UTC, such as `0001-01-01T15:58:59+15:59`, is now text and no longer a timestamp. Before, core accepted it and wrote it as a year 0000 UTC string that it could not read back, so the JSON Lines destination stored a `timestamp` value that was not a timestamp. In a column that already holds timestamps, such a value now goes to the column's text variant, as any other text does, and it cannot be a timestamp primary key.
+
 ## 0.3.0
 
 ### Minor Changes
