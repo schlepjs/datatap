@@ -40,7 +40,7 @@ catalog:
   zod: 4.6.7
   "@duckdb/node-api": 2.0.1-r.1
   "@clickhouse/client": 1.25.0
-  "@testcontainers/clickhouse": 12.2.2
+  "@testcontainers/clickhouse": 12.2.3
   redis: 6.4.0
   mysql2: 3.26.1
   "@testcontainers/mysql": 12.2.2

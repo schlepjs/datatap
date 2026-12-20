@@ -223,8 +223,8 @@ catalogs:
       specifier: 10.1.1
       version: 10.1.1
     '@testcontainers/clickhouse':
-      specifier: 12.2.2
-      version: 12.2.2
+      specifier: 12.2.3
+      version: 12.2.3
     '@testcontainers/mysql':
       specifier: 12.2.2
       version: 12.2.2
@@ -397,7 +397,7 @@ importers:
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2)
       '@testcontainers/clickhouse':
         specifier: 'catalog:'
-        version: 12.2.2(bare-buffer@3.7.3)
+        version: 12.2.3(bare-buffer@3.7.3)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11
@@ -2261,8 +2261,8 @@ packages:
       '@stryker-mutator/core': 10.1.1
       vitest: 5.1.2
 
-  '@testcontainers/clickhouse@12.2.2':
-    resolution: {integrity: sha512-Om+K/f5VJ1KhJNGSFGBn97bre1xOwqyubjsRv62Tmd/hK+T1PK5sf6kq2Lnwb8/rRwyaQqawKcaFcHK8wEWbcw==}
+  '@testcontainers/clickhouse@12.2.3':
+    resolution: {integrity: sha512-ZBzadkbAwqsQ7I/2WluQUGF7wcIaJLuFlrc77kQ9kxDlR74DHaoT957oVV3/x1cKmoSUsgZpWtTB0Ij55X3qeA==}
 
   '@testcontainers/mysql@12.2.2':
     resolution: {integrity: sha512-+W40Vg34Gfp3/SPRQwcpfFZL8M2z5ogw+Y6AJUg0ELawwdz7TD4DH8cWcEdbWS1sjdWgcvDAY30oaSDIiXFWww==}
@@ -3963,6 +3963,10 @@ packages:
     resolution: {integrity: sha512-ndmRB+wQnCd7YkelXoUtLVUFUQ3CrbIPmldSWzY8p1pXy09lBC/Hm99RYRCL2brHve/xNWCJX35173peMj5LUg==}
     engines: {node: '>= 22.22'}
 
+  testcontainers@12.2.3:
+    resolution: {integrity: sha512-Ajh9tYyO7NAV8b56YawJp5O8xW9YQ34oPyhe1z5IkR4XbWalwDB6MzjGyDNsGnk2cywDOp4VTES0WLjCZ1RA9w==}
+    engines: {node: '>= 22.22'}
+
   text-decoder@1.2.7:
     resolution: {integrity: sha512-vlLytXkeP4xvEq2otHeJfSQIRyWxo/oZGEbXrtEEF9Hnmrdly59sUbzZ/QgyWuLYHctCHxFF4tRQZNQ9k60ExQ==}
 
@@ -4064,6 +4068,10 @@ packages:
 
   undici@8.14.0:
     resolution: {integrity: sha512-MqM6wqORYo0jb1WFUwFKZTFWFz6VeBMPj9op5Hq+RvlrQjISQCyLEfx5+/iqOLWC/LL1HliJ5t0NP1BgYpXeVQ==}
+    engines: {node: '>=22.19.0'}
+
+  undici@8.14.1:
+    resolution: {integrity: sha512-mZ8eZekRw1Cv94xAigmXNwZJqvLz8VSt4w61TYkf61twqjTMog818vNzOIbnnuUeyWE5VrKQHG3607WVwRHEGQ==}
     engines: {node: '>=22.19.0'}
 
   unicorn-magic@0.3.0:
@@ -5652,9 +5660,9 @@ snapshots:
       tslib: 2.8.1
       vitest: 5.1.2(@types/node@26.6.11)(@vitest/browser-preview@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(@voidzero-dev/vite-plus-core@8.4.2000(@arethetypeswrong/core@0.18.5)(@types/node@26.6.11)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1))(msw@3.0.8(@types/node@26.6.11)(@voidzero-dev/vite-plus-core@8.4.2000(@arethetypeswrong/core@0.18.5)(@types/node@26.6.11)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2))
 
-  '@testcontainers/clickhouse@12.2.2(bare-buffer@3.7.3)':
+  '@testcontainers/clickhouse@12.2.3(bare-buffer@3.7.3)':
     dependencies:
-      testcontainers: 12.2.2(bare-buffer@3.7.3)
+      testcontainers: 12.2.3(bare-buffer@3.7.3)
     transitivePeerDependencies:
       - bare-abort-controller
       - bare-buffer
@@ -7288,6 +7296,29 @@ snapshots:
       - react-native-b4a
       - supports-color
 
+  testcontainers@12.2.3(bare-buffer@3.7.3):
+    dependencies:
+      '@balena/dockerignore': 1.0.2
+      '@types/dockerode': 4.0.2
+      async-lock: 1.5.0
+      byline: 5.0.0
+      debug: 4.4.3
+      docker-compose: 1.5.0
+      dockerode: 5.0.1
+      get-port: 5.1.1
+      proper-lockfile: 4.1.2
+      properties-reader: 3.0.1
+      ssh2: 1.17.0
+      tar-fs: 3.1.4(bare-buffer@3.7.3)
+      tar-stream: 3.3.0(bare-buffer@3.7.3)
+      tmp: 0.2.7
+      undici: 8.14.1
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-buffer
+      - react-native-b4a
+      - supports-color
+
   text-decoder@1.2.7:
     dependencies:
       b4a: 1.9.0
@@ -7390,6 +7421,8 @@ snapshots:
   undici-types@8.9.0: {}
 
   undici@8.14.0: {}
+
+  undici@8.14.1: {}
 
   unicorn-magic@0.3.0: {}
 
