@@ -26,7 +26,7 @@ catalog:
   typescript: 7.0.2
   effect: 4.2.1
   "@effect/vitest": 4.2.1
-  msw: 3.0.8
+  msw: 3.0.11
   pg: 8.23.1
   "@testcontainers/postgresql": 12.2.2
   "@types/pg": 8.23.1
