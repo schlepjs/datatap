@@ -247,8 +247,8 @@ catalogs:
       specifier: 1.34.1
       version: 1.34.1
     hyparquet-writer:
-      specifier: 0.18.8
-      version: 0.18.8
+      specifier: 0.18.12
+      version: 0.18.12
     knip:
       specifier: 6.55.0
       version: 6.55.0
@@ -508,7 +508,7 @@ importers:
         version: 1.34.1
       hyparquet-writer:
         specifier: 'catalog:'
-        version: 0.18.8
+        version: 0.18.12
     devDependencies:
       '@aws-sdk/client-s3':
         specifier: 'catalog:'
@@ -3208,14 +3208,14 @@ packages:
     resolution: {integrity: sha512-eKCa6bwnJhvxj14kZk5NCPc6Hb6BdsU9DZcOnmQKSnO1VKrfV0zCvtttPZUsBvjmNDn8rpcJfpwSYnHBjc95MQ==}
     engines: {node: '>=18.18.0'}
 
-  hyparquet-writer@0.18.8:
-    resolution: {integrity: sha512-oqJF8ytwzGKXdoV74XCWKXfgVbDgD4elMFdfTUscDZ9BiTHM/SpQwIso0N59dFZhtG7yoavSfy1nC6RMdQRmTQ==}
+  hyparquet-writer@0.18.12:
+    resolution: {integrity: sha512-KHEqhDnaxRSuUKFTIBnR8CbR8DsUnw4+1ri+AHqB6adAeyxd6xVAVnlfdrXuZSY1banvN67u0oX8OCZjKVlJtA==}
 
   hyparquet@1.34.1:
     resolution: {integrity: sha512-2I7T6Y7YXbvk3jlf2yd3lFmyDS1Ybw8oVa6g5vGpzZcfdVwIGX0NST5zysWbXUi2k0cylCJe1QJFO6447xahgg==}
 
-  hyparquet@1.35.0:
-    resolution: {integrity: sha512-q3OnNzTk/o4zMeMA4O0UE0+nTOwRBV+o82tV5e+/R75SSQH5+Ty4JsXktygoiC9xiUqd1FPY6qItNABb5oA0Lg==}
+  hyparquet@1.35.3:
+    resolution: {integrity: sha512-iBBq9l7g5oVRDO7y9x0/Sst8/hcH3NSNuJ2lsIiDDasi3eRFsKK89pjv6gDjZSShWsHjdH7MW0HjtqvXZyRWRQ==}
 
   iconv-lite@0.7.3:
     resolution: {integrity: sha512-IKXpvIzjnC9XTAUbVBcMfGS0EPaIXtW6v+zr+RRp+hqULEpo0owZax6wyRwPOJbWbzjYspQwusTsfVr0ifh4uQ==}
@@ -6495,13 +6495,13 @@ snapshots:
 
   human-signals@8.0.1: {}
 
-  hyparquet-writer@0.18.8:
+  hyparquet-writer@0.18.12:
     dependencies:
-      hyparquet: 1.35.0
+      hyparquet: 1.35.3
 
   hyparquet@1.34.1: {}
 
-  hyparquet@1.35.0: {}
+  hyparquet@1.35.3: {}
 
   iconv-lite@0.7.3:
     dependencies:
