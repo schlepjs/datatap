@@ -30,7 +30,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await pool.end();
-  await admin.query(`DROP DATABASE ${databaseName} WITH (FORCE)`);
+  await admin.query(`DROP DATABASE ${databaseName}`);
   await admin.end();
 });
 
