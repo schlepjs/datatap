@@ -9,21 +9,21 @@ savePrefix: ""
 minimumReleaseAge: 1440
 
 catalog:
-  vite-plus: 1.10.0
-  vite: npm:@voidzero-dev/vite-plus-core@8.4.2000
+  vite-plus: 1.11.1
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.4001
   vitest: 5.1.2
   "@arethetypeswrong/core": 0.18.5
   "@changesets/changelog-github": 2.0.1
   "@changesets/cli": 3.1.0
   "@cloudflare/oxlint-config": 0.2.0
-  "@effect/tsgo": 0.77.1
+  "@effect/tsgo": 0.79.0
   "@interfere/landmines": 0.4.0
   "@types/node": 26.6.11
   "@vitest/coverage-v8": 5.1.2
   knip: 6.55.0
   publint: 0.3.25
   sherif: 1.13.0
-  typescript: 7.0.2
+  typescript: 7.1.2
   effect: 4.2.1
   "@effect/vitest": 4.2.1
   msw: 3.0.11
