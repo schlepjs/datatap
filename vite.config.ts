@@ -21,7 +21,7 @@ export default defineConfig({
       {
         test: {
           name: "testing",
-          sequence: { groupOrder: 13, shuffle: { files: true, tests: true } },
+          sequence: { groupOrder: 13, shuffle: { tests: true } },
           include: ["testing/src/**/*.test.ts"],
           isolate: false,
           expect: {
