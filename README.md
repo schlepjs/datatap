@@ -241,6 +241,79 @@ Set it up once on the server:
 
 [examples/postgres-changes.ts](https://github.com/schlepjs/datatap/blob/main/examples/postgres-changes.ts) follows a Postgres table into SQLite and shows a delete and an update without a timestamp.
 
+### Following changes in MySQL
+
+`mysqlSource(...).changes(name, options)` does the same for MySQL 8.4 and later, from the binary log:
+
+```ts
+const app = mysqlSource({ uri: process.env.DATABASE_URL });
+
+await datatap({ destination: duckdb({ path: "analytics.duckdb" }) }).run(
+  app.changes("orders", { primaryKey: "id" }),
+);
+```
+
+Set it up once on the server. datatap checks each setting and never changes one:
+
+1. Turn on GTIDs, one step at a time: `SET PERSIST enforce_gtid_consistency = ON`, then `SET PERSIST gtid_mode = OFF_PERMISSIVE`, `ON_PERMISSIVE` and `ON`.
+2. Put column names in the log: `SET PERSIST binlog_row_metadata = FULL`. The log itself (`log_bin`) and `binlog_format = ROW` are on by default.
+3. Create a user for datatap: `CREATE USER 'datatap'@'%' IDENTIFIED BY '...'`, `GRANT SELECT ON shop.* TO 'datatap'@'%'` and `GRANT REPLICATION SLAVE, REPLICATION CLIENT ON *.* TO 'datatap'@'%'`. `REPLICATION SLAVE` lets a user read every change on the server, so do not give it to the user your app serves requests with.
+4. Keep the log longer than the longest time between two runs (`binlog_expire_logs_seconds`, 30 days by default).
+
+- A run takes no lock and writes nothing. It reads the changed keys from the log, then the current rows of those keys, so a row that changed three times is loaded once, as it is now.
+- The position is a set of GTIDs, so you can point the source at another server of the same replication topology that has those transactions.
+- `primaryKey` must be the table's whole primary key. Its columns can be `tinyint` (not `tinyint(1)`), `smallint`, `mediumint`, `int`, `bigint`, `char`, `varchar` (utf8mb4, utf8mb3 or ascii), `binary`, `varbinary`, `date`, `datetime` or `timestamp`. A run refuses other types with an error that names the column. A `timestamp` key of `0000-00-00 00:00:00` that appears after the first copy also stops the run: give that row a real time, then run with `fullRefresh: true`.
+- `maxChanges`, `_lsn` and overlapping runs work as they do for Postgres.
+- The stored position names its database and table. Pointing the source at another one fails until you run with `fullRefresh: true`.
+- With `mysqlSource({ pool })`, `changes()` takes the settings of the pool and opens connections of its own, one at a time, so nothing that the app left on a pooled connection can hide a change. They do not count against the pool's `connectionLimit`.
+- An address that leads to several servers, such as a reader endpoint, is safe but can fail: a run stops as `transient` when a connection reaches a server that lags behind the others. Point the source at one server.
+
+A run that cannot be sure stops and says so. Run with `fullRefresh: true` after one of these:
+
+- a `TRUNCATE`, a partition change, or an `ALTER TABLE` that can change stored rows, such as a new column with a default. Adding a nullable column or an index, a new comment, and any change to another table are fine.
+- a write logged as a statement (`binlog_format = STATEMENT` in one session), on any table of the server, because a trigger or function can change your table from there. One old client is enough.
+- an XA transaction that wrote the table, or one that was prepared before the copy.
+- a log that MySQL already deleted, or a server that was reset or restored from a backup.
+- an insert that a session with `binlog_row_image = MINIMAL` logged without one of the key columns, because the statement left it to its default. Set `binlog_row_image = FULL` on the server and reconnect those sessions first, or the next such insert stops the run again.
+
+It does not follow a table whose foreign key has `CASCADE`, `SET NULL` or `SET DEFAULT`, because InnoDB can change those rows without logging them, nor a table that is not InnoDB or has a column named `_lsn`, nor a server with `binlog-do-db`, `binlog-ignore-db` or a `binlog_error_action` other than `ABORT_SERVER`. It fails when its user may not read every column of the table. **Some writes are invisible to it,** because MySQL leaves no trace of them: those of a session that runs `SET sql_log_bin = 0`, and those made while the server ran with its log off (`skip-log-bin`) or filtered (`binlog-do-db`, `binlog-ignore-db`). A run stops while the log is off or filtered, but no later run can tell that it was. After such writes, run with `fullRefresh: true`.
+
+[examples/mysql-changes.ts](https://github.com/schlepjs/datatap/blob/main/examples/mysql-changes.ts) follows a MySQL table into SQLite.
+
+### Following changes in DuckLake
+
+`duckdbSource(...).changes(name, options)` follows a table of a [DuckLake](https://ducklake.select) lake through DuckLake's own change feed. Open the lake by its path:
+
+```ts
+const lake = duckdbSource({ path: "ducklake:warehouse.ducklake" });
+
+await datatap({ destination: sqlite({ path: "app.db" }) }).run(
+  lake.changes("orders", { primaryKey: "id" }),
+);
+```
+
+- There is nothing to set up. A run reads inside a read-only transaction. DuckDB downloads its `ducklake` extension the first time you use a lake on a machine.
+- When the lake's catalog is a DuckDB file, one process at a time can open it. A run that finds it open in another process fails as `transient`. A catalog in Postgres or SQLite works too (`ducklake:postgres:...`, `ducklake:sqlite:...`).
+- **Put a SQLite catalog in WAL mode,** or a commit of yours fails when a run reads for more than about five seconds. Attach the lake once with `ATTACH 'ducklake:sqlite:meta.sqlite' AS lake (META_JOURNAL_MODE 'WAL')`. The file keeps the mode. datatap does not set it, because it never changes your lake.
+- **A process that already has the lake open must pass that `{ instance }`.** With `{ path }`, datatap opens a second one, which can read old data and report no changes until yours closes. Open your instance on the lake itself, as in `DuckDBInstance.create("ducklake:warehouse.ducklake")`. datatap's connection does not see a lake that you `ATTACH` and `USE`, nor a table outside schema `main`.
+- DuckLake does not enforce keys. `primaryKey` must name one row, and a run stops when a row has a `NULL` key or two rows have one key. Key columns can be integers up to `BIGINT`, `UHUGEINT`, `VARCHAR`, `BOOLEAN`, `DATE`, timestamps, `UUID` or a `DECIMAL` of at most 15 digits.
+- **Every snapshot since the last run must still exist,** and so must the one that run read, which can be old when the lake was quiet. When one is missing, the run stops with a hint to use `fullRefresh: true`. So call `ducklake_expire_snapshots` right after a run.
+- `TRUNCATE`, `MERGE` and compaction need nothing special. A column that was dropped, renamed, retyped or added with a default, a field that was added inside a list, a map or a struct more than five levels deep, a table that was made again, and a lake restored from a backup stop the run with a hint to use `fullRefresh: true`. A table with a column named `_lsn` is refused.
+
+[examples/ducklake-changes.ts](https://github.com/schlepjs/datatap/blob/main/examples/ducklake-changes.ts) follows a DuckLake table into SQLite.
+
+### Deletes from SQLite and regular DuckDB tables
+
+SQLite and regular DuckDB tables keep no history of their changes. Recording one needs triggers in the database you read, and a source never writes there. `changes()` does not exist on `sqliteSource`, and on a regular DuckDB table it fails with a hint. Load the table with `write: "replace"` instead:
+
+```ts
+await datatap({ destination: postgres({ connectionString }) }).run(
+  sqliteSource({ path: "app.db" }).table("orders", { primaryKey: "id", write: "replace" }),
+);
+```
+
+Each run empties the table in the destination and loads every row again in one transaction, so deleted rows are gone, changed rows are right without a timestamp column, and readers of a SQL destination see the old rows until the commit. The cost is the size of the table, not of the change: every run reads and writes all rows, even when nothing changed, and an interrupted run starts from the first row. When that is too slow, load new and changed rows often with `write: "merge"` and a `cursor`, and run with `fullRefresh: true` once a day to drop the deleted ones.
+
 ### Files as sources
 
 `filesystemSource` reads a folder of CSV, JSON Lines, Parquet or Avro files, on a local directory or in S3, so a folder of exports becomes a table in one call. It takes the same `localDirectory()` and `s3()` storage as the filesystem destination, and `files(name, options)` returns a resource:
@@ -552,7 +625,7 @@ if (result.resources.some(({ status }) => status !== "loaded")) {
 
 - `deadline` is a time budget in milliseconds from the start of the run. At the first position after it passes, datatap commits and stops the resource, which is then `partial`. Resources after it are `skipped`. Call `run` again to continue. A resource whose `load` yields no positions cannot stop early: it still loads in one transaction.
 - On a resumed run, `lastValue` is the value the interrupted run started from, so the source asks the API for the same records.
-- `restart: true` drops an unfinished run's position and starts again from the last completed cursor, for a position the API no longer accepts. It does not delete rows that earlier checkpoints already committed: on `write: "merge"` those rows upsert in place, while on `write: "append"` they are inserted again (use `fullRefresh: true` to truncate and reload cleanly).
+- `restart: true` drops an unfinished run's position and starts again from the last completed cursor, for a position the API no longer accepts. It does not delete rows that earlier checkpoints already committed: on `write: "merge"` those rows upsert in place, while on `write: "append"` they are inserted again (use `fullRefresh: true` to truncate and reload cleanly). An unfinished first copy of `changes()` cannot be started over this way, so that run fails and asks for `fullRefresh: true`.
 - `fullRefresh: true` and `write: "replace"` ignore positions and load the whole table in one transaction.
 - `onProgress` receives `{ kind: "resource-checkpointed", resource, totalRows }` after each checkpoint commits, and `{ kind: "resource-partial", resource, totalRows }` when a resource stops early.
 - Every entry of `result.resources` has a `status` (`loaded`, `partial` or `skipped`), a `rowCount` and the `schemaChanges` this run committed.
@@ -616,6 +689,7 @@ try {
 - **Postgres changes cost a slot per table.** `changes()` keeps one replication slot for each table. `max_replication_slots` is 10 by default, so raise it for more tables. Postgres keeps the log of a slot until the slot is read, so a table whose runs stop pins disk on the server. Drop its slot with `SELECT pg_drop_replication_slot('datatap_orders')` when you retire the table. Each run commits the end of the log it read as the cursor, even when it loaded nothing, and the next run moves the slot there, so a table that rarely changes does not pin the log that the rest of the database writes.
 - **Postgres changes need a full refresh after a TRUNCATE, a lost slot or a new `REPLICA IDENTITY`.** The `_lsn` column holds the log position of each row and is stored in your table.
 - **A new Postgres slot and schema changes in other sessions.** In a stress test, reads from a slot that was just created failed with a Postgres catalog error (`pg_attribute catalog is missing ... attribute(s)`, `could not map filenumber ... to relation OID`) while other sessions created and dropped tables in the same database. A slot that already existed read through the same load without an error. The run fails and writes nothing. Run again. A slot that Postgres invalidated (`max_slot_wal_keep_size`) fails every run: drop it with `pg_drop_replication_slot`, then run with `fullRefresh: true`. After you drop a slot, run with `fullRefresh: true`. Until a full refresh finishes, a plain run fails, because the new slot is ahead of the position the destination stored.
+- **A copy starts on an empty table.** The first run of `changes()` copies the table, and a copy cannot remove rows it does not know. A table that `table()` loaded before, or an unfinished copy started over with `restart: true`, fails the run with a hint to use `fullRefresh: true`.
 - **One resource at a time.** Resources in a run load one after another.
 - **Nested arrays stay JSON.** They are stored as `json` or `jsonb` columns, not as child tables.
 - **Redis is a cache of rows, not a table.** `datatap/redis` applies no schema, keeps one row per key, and a `merge` load removes a row only for a record marked by `deleted`: for a source that deletes without a marker, use `write: "replace"` or `ttlMs`. A run with checkpoints commits each checkpoint, so a later failure leaves the earlier pages visible, as on every destination.
