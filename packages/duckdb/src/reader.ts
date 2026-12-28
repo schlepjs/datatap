@@ -1,8 +1,8 @@
-import { attempt, attemptPromise } from "@datatap/core/internal";
+import { attempt, attemptPromise, toUtcTimestamp } from "@datatap/core/internal";
 import { catalogOf, decimalOf, integerOf, isoTimestamptz, SqlReader } from "@datatap/sql";
 import type { SourceRow, SourceValue } from "@datatap/sql";
 import { DuckDBTypeId } from "@duckdb/node-api";
-import type { Json } from "@duckdb/node-api";
+import type { DuckDBConnection, Json } from "@duckdb/node-api";
 import { Effect, Layer, Predicate } from "effect";
 
 import { DuckdbConnection } from "./connection.ts";
@@ -40,38 +40,63 @@ LEFT JOIN duckdb_constraints() k ON k.database_oid = t.database_oid AND k.table_
 WHERE t.database_name = current_database() AND t.schema_name = current_schema() AND NOT t.internal AND left(t.table_name, 9) <> '_datatap_'
 ORDER BY t.table_name, c.column_index`;
 
+const LAKE_DECODERS: typeof DECODERS = {
+  ...DECODERS,
+  [DuckDBTypeId.TIMESTAMP_TZ]: textual((text) => toUtcTimestamp(isoTimestamptz(text))),
+};
+
+const readerOn = (
+  connection: DuckDBConnection,
+  dialect: SqlReader["Service"]["dialect"],
+  types: typeof DECODERS,
+) =>
+  SqlReader.of({
+    dialect,
+    tables: attemptPromise(() => connection.runAndReadAll(CATALOG)).pipe(
+      Effect.flatMap((result) => attempt(() => result.getRowObjectsJson())),
+      Effect.flatMap(catalogOf),
+    ),
+    query: (statement) =>
+      attemptPromise(() => connection.runAndReadAll(statement.sql, [...statement.values])).pipe(
+        Effect.flatMap((result) =>
+          attempt(() => {
+            const decoders = result.columnTypes().map((type) => types[type.typeId]);
+            const names = result.columnNames();
+
+            return result
+              .getRowObjectsJson()
+              .map((row): SourceRow =>
+                Object.fromEntries(
+                  names.map((name, index) => [
+                    name,
+                    decoders[index]?.(row[name] ?? null) ?? row[name] ?? null,
+                  ]),
+                ),
+              );
+          }),
+        ),
+      ),
+  });
+
 export const duckdbReader = (location: DuckdbLocation) =>
   Layer.effect(
     SqlReader,
-    Effect.gen(function* () {
-      const { connection } = yield* DuckdbConnection;
-
-      return SqlReader.of({
-        dialect: duckdbDialect,
-        tables: attemptPromise(() => connection.runAndReadAll(CATALOG)).pipe(
-          Effect.flatMap((result) => attempt(() => result.getRowObjectsJson())),
-          Effect.flatMap(catalogOf),
-        ),
-        query: (statement) =>
-          attemptPromise(() => connection.runAndReadAll(statement.sql, [...statement.values])).pipe(
-            Effect.flatMap((result) =>
-              attempt(() => {
-                const decoders = result.columnTypes().map((type) => DECODERS[type.typeId]);
-                const names = result.columnNames();
-
-                return result
-                  .getRowObjectsJson()
-                  .map((row): SourceRow =>
-                    Object.fromEntries(
-                      names.map((name, index) => [
-                        name,
-                        decoders[index]?.(row[name] ?? null) ?? row[name] ?? null,
-                      ]),
-                    ),
-                  );
-              }),
-            ),
-          ),
-      });
-    }),
+    Effect.map(DuckdbConnection, ({ connection }) => readerOn(connection, duckdbDialect, DECODERS)),
   ).pipe(Layer.provide(DuckdbConnection.layer(location)));
+
+export const lakeReader = (version?: bigint) =>
+  Layer.effect(
+    SqlReader,
+    Effect.map(DuckdbConnection, ({ connection }) =>
+      readerOn(
+        connection,
+        version === undefined
+          ? duckdbDialect
+          : {
+              ...duckdbDialect,
+              table: (name) => `${duckdbDialect.table(name)} AT (VERSION => ${version})`,
+            },
+        LAKE_DECODERS,
+      ),
+    ),
+  );

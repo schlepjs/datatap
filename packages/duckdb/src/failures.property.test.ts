@@ -11,6 +11,10 @@ const ANCHORED = [
     "transient",
   ],
   ["IO Error: Could not set lock on file ", "transient"],
+  [
+    'IO Error: Failed to attach DuckLake MetaData "__ducklake_metadata_lake" at path + "lake"Could not set lock on file ',
+    "transient",
+  ],
   ["IO Error: Cannot open file ", "auth"],
   ["Constraint Error: ", "data"],
   ["Conversion Error: ", "data"],
