@@ -12,6 +12,10 @@ export interface Evidence {
     | "redis";
   readonly snapshot: Snapshot;
   readonly sourceTables: Readonly<Record<string, number>> | undefined;
+  readonly orders:
+    | { readonly source: ReadonlyArray<string>; readonly stored: ReadonlyArray<string> }
+    | undefined;
+  readonly previousOrders: (step: string) => ReadonlyArray<string>;
   readonly log: (name: string) => ReadonlyArray<string>;
   readonly previousLoadIds: (step: string, table: string) => ReadonlyArray<string>;
   readonly previousRows: (step: string, table: string) => number | undefined;

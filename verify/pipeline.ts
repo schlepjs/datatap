@@ -1,11 +1,7 @@
 import type { Destination, Resource } from "datatap";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-
 import { CLIENT_ID } from "./oauth.server.ts";
 import { fileFormat, integer, options, positionals } from "./options.ts";
-import { isNumber, isString, read } from "./read.ts";
-import { seedSource, sourceRowCounts, sourceTarget } from "./sql-source/database.ts";
+import { seedSource, sourceTarget } from "./sql-source/database.ts";
 import { discoveredTables, sqlSourceTables } from "./sql-source/tables.ts";
 import type { SourceTarget } from "./sql-source/database.ts";
 import { START } from "./shop.fixture.ts";
@@ -288,10 +284,14 @@ const run = async () => {
         sqlSource === undefined ? mainResources(options.api ?? "") : await sqlResources(sqlSource),
       signal: controller.signal,
       tag: "",
-      onProgress: () => {},
+      onProgress: (event) => {
+        if (event.kind === options["kill-after"] && event.resource === "orders") {
+          process.kill(process.pid, "SIGKILL");
+        }
+      },
     });
 
-  if (options["hold-api"] === undefined) {
+  if (options["hold-api"] === undefined && !options.overlap) {
     const startedAt = Date.now();
     const failed = await mainAttempt();
 
@@ -303,7 +303,10 @@ const run = async () => {
 
   const holding = Promise.withResolvers<void>();
   const holder = attempt({
-    resources: holderResources(options["hold-api"]),
+    resources:
+      sqlSource === undefined
+        ? holderResources(options["hold-api"] ?? "")
+        : await sqlResources(sqlSource),
     signal: new AbortController().signal,
     tag: "holder-",
     onProgress: (event) => {
@@ -313,7 +316,9 @@ const run = async () => {
     },
   }).finally(holding.resolve);
 
-  await holding.promise;
+  if (!options.overlap) {
+    await holding.promise;
+  }
 
   const [mainFailed] = await Promise.all([mainAttempt(), holder]);
 
@@ -325,76 +330,6 @@ const dump = async () => {
   const { snapshotOf } = await import("./snapshot.ts");
 
   console.log(JSON.stringify((await snapshotOf()).snapshot, null, 2));
-};
-
-const check = async (step: string | undefined) => {
-  const evidence = options.evidence;
-
-  if (step === undefined || evidence === undefined) {
-    console.error(
-      "Usage: check <journey>/<step> --evidence DIR (--sqlite FILE | --postgres URL | --mysql URL [--database NAME] | --duckdb FILE | --clickhouse URL [--database NAME] | --redis URL [--key-prefix NAME] | --filesystem DIR | --s3 URL --bucket NAME)",
-    );
-    process.exit(2);
-  }
-
-  const [{ snapshotOf }, { checkStep }] = await Promise.all([
-    import("./snapshot.ts"),
-    import("./checks.ts"),
-  ]);
-  const taken = await snapshotOf();
-  const source = sourceTarget();
-  const sourceTables = source === undefined ? undefined : await sourceRowCounts(source);
-  const prefix = step.replace("/", "-");
-
-  writeFileSync(
-    join(evidence, `${prefix}.dump.json`),
-    `${JSON.stringify(taken.snapshot, null, 2)}\n`,
-  );
-
-  const { results, notes } = checkStep(step, {
-    ...taken,
-    sourceTables,
-    previousLoadIds: (previous, table) => {
-      const path = join(evidence, `${previous.replace("/", "-")}.dump.json`);
-      const stored: unknown = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : undefined;
-
-      return (read(Array.isArray, stored, "tables", table, "loadIds") ?? []).filter(isString);
-    },
-    previousRows: (previous, table) => {
-      const path = join(evidence, `${previous.replace("/", "-")}.dump.json`);
-      const stored: unknown = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : undefined;
-      const rows = read(isNumber, stored, "tables", table, "rows");
-
-      return rows === undefined
-        ? undefined
-        : rows + (read(isNumber, stored, "tables", table, "pendingRows") ?? 0);
-    },
-    previousProgressLoadId: (previous, table) => {
-      const path = join(evidence, `${previous.replace("/", "-")}.dump.json`);
-      const stored: unknown = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : undefined;
-
-      return read(isString, stored, "state", table, "progress", "loadId");
-    },
-    log: (name) => {
-      const path = join(evidence, `${name}.log`);
-
-      return existsSync(path) ? readFileSync(path, "utf8").split("\n") : [];
-    },
-  });
-
-  for (const result of results) {
-    console.log(
-      result.pass
-        ? `PASS ${result.name}`
-        : `FAIL ${result.name}: expected ${result.expected}, got ${result.actual}`,
-    );
-  }
-
-  for (const note of notes) {
-    console.log(note);
-  }
-
-  process.exitCode = results.every((result) => result.pass) ? 0 : 1;
 };
 
 const command = positionals[0];
@@ -415,16 +350,34 @@ if (command === "serve") {
     process.exit(2);
   }
 
-  await seedSource(
-    target,
-    integer("orders", options.orders),
-    integer("touch", options.touch),
-    integer("grow", options.grow),
-    { publish: options.changes, churn: options.churn },
-  );
+  if (options.mutate === undefined) {
+    await seedSource(
+      target,
+      integer("orders", options.orders),
+      integer("touch", options.touch),
+      integer("grow", options.grow),
+      { publish: options.changes, churn: options.churn },
+    );
+  } else {
+    const { mutateSource } = await import("./sql-source/mutations.ts");
+
+    await mutateSource(target, options.mutate);
+  }
+
+  if (options["source-reader"] !== undefined) {
+    const { createReader } = await import("./sql-source/reader.ts");
+
+    await createReader(target, options["source-reader"]);
+  }
+} else if (command === "source-fingerprint" || command === "source-grants") {
+  const { sourceCommand } = await import("./sql-source/reader.ts");
+
+  await sourceCommand(command, sourceTarget(), options["source-reader"]);
 } else if (command === "dump") {
   await dump();
 } else if (command === "check") {
+  const { check } = await import("./commands/check.ts");
+
   await check(positionals[1]);
 } else if (command === "wait-blocked") {
   if (options.mysql === undefined) {
@@ -478,7 +431,7 @@ if (command === "serve") {
   await createBucket(options);
 } else {
   console.error(
-    "Usage: node verify/pipeline.ts serve|run|seed-source|dump|check|edit|wait-blocked|drop-idle|hold-commits|hold-moves|create-database|create-bucket|runtime [options]",
+    "Usage: node verify/pipeline.ts serve|run|seed-source|source-fingerprint|source-grants|dump|check|edit|wait-blocked|drop-idle|hold-commits|hold-moves|create-database|create-bucket|runtime [options]",
   );
   process.exitCode = 2;
 }

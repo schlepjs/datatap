@@ -57,6 +57,7 @@ const FORMAL_PREFIXES: ReadonlyArray<string> = [
   ".agents/skills/engine-load-protocol/",
   ".agents/skills/sql-transaction-protocol/",
   ".agents/skills/postgres-changes-protocol/",
+  ".agents/skills/mysql-changes-protocol/",
   "verify/formal/",
 ];
 

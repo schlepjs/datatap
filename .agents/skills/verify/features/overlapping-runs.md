@@ -5,7 +5,7 @@ Two runs can overlap, for example a cron job that starts before the last one end
 ## Sub-features
 
 - `overlap-merge` a run that writes only `customers` after another run committed `orders` leaves the `orders` cursor as it was.
-- `overlap-lock` a run that reaches a resource another run holds waits, then sees that run's cursor and loads nothing twice.
+- `overlap-lock` a run that reaches a resource another run holds waits, then sees that run's cursor and loads nothing twice. A run whose stored `progress` was changed by another run stops there and reports the resource `partial`, not `failed`. The locked races use `--no-checkpoints`, so no step here shows that.
 - `overlap-fresh` two first runs that start together on an empty database load each record once. On Postgres, MySQL and SQLite both connect and succeed (on MySQL setup takes a session `GET_LOCK` on the SHA-256 of `datatap-setup/<database>` before it creates the database and `_datatap_state`; on SQLite `connect` runs no SQL, so the one that finds the file locked waits for the other at the `BEGIN IMMEDIATE` of its first claim). On filesystem and S3 at least one run commits and any losing run deletes its uploaded files and rejects as retryable `transient` (`StateConflict` or `StateLocked`) with no stray files left behind. DuckDB cannot run it: the second process fails at connect.
 
 ## How to get to it (user POV)

@@ -42,7 +42,7 @@
   ],
   "variants": {
     "baseline": {
-      "description": "Faithful model of snapshot and streaming in packages/postgres/src/changes.ts: a copy creates the slot only when it is missing and never moves it, a later run moves the slot to the stored cursor when the slot is behind it, reads the end of the log, peeks, stops when the slot is not at the stored cursor, and yields a mark that the engine applies only from the cursor the run started at, which commits a cursor at the end of the log the run read.",
+      "description": "Faithful model of snapshot and streaming in packages/sql/src/changes/resource.ts and the feed in packages/postgres/src/changes.ts: a copy creates the slot only when it is missing and never moves it, a later run moves the slot to the stored cursor when the slot is behind it, reads the end of the log, peeks, stops when the slot is not at the stored cursor, and yields a mark that the engine applies only from the cursor the run started at, which commits a cursor at the end of the log the run read.",
       "expected": null
     },
     "shared-slot-unchecked": {

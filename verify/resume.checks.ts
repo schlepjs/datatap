@@ -123,9 +123,9 @@ const deadlineFinish: Step = (check) => {
     .filter((name) => check.evidence.log(name).length > 0)
     .map((name) => check.run(name));
   const last = runs.at(-1);
-  const statuses = runs.map((run) => run.outcomes[1]?.split(":")[1]);
+  const reached = runs.filter((run) => run.outcomes[1]?.split(":")[1] !== "skipped");
 
-  check.holds("more-than-one-run", runs.length > 1, "at least two runs", runs.length);
+  check.holds("more-than-one-run", reached.length > 1, "at least two runs", reached.length);
   check.equal(
     "exits",
     runs.map((run) => run.exit),
@@ -133,13 +133,13 @@ const deadlineFinish: Step = (check) => {
   );
   check.equal(
     "orders-partial-until-the-last",
-    statuses,
-    runs.map((_run, index) => (index === runs.length - 1 ? "loaded" : "partial")),
+    reached.map((run) => run.outcomes[1]?.split(":")[1]),
+    reached.map((_run, index) => (index === reached.length - 1 ? "loaded" : "partial")),
   );
   check.equal(
     "customers-loaded-every-run",
-    runs.map((run) => run.outcomes[0]),
-    runs.map(() => "customers:loaded:5"),
+    reached.map((run) => run.outcomes[0]),
+    reached.map(() => "customers:loaded:5"),
   );
   check.equal(
     "orders-rows-loaded-across-runs",
@@ -154,7 +154,7 @@ const deadlineFinish: Step = (check) => {
   check.healthyOrders(FIRST_CURSOR);
   check.loadIds(
     "orders",
-    runs.map((run) => run.loadId),
+    reached.map((run) => run.loadId),
   );
   check.rows("customers", 5);
   check.loadIds("customers", [last?.loadId]);

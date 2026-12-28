@@ -15,7 +15,8 @@ case "${1:-}" in
       exit 1
     fi
     docker run -d --name "$name" --label datatap-verify=1 \
-      -e MYSQL_ROOT_PASSWORD=verify -e MYSQL_DATABASE=verify -p 127.0.0.1::3306 mysql:8.4 >/dev/null
+      -e MYSQL_ROOT_PASSWORD=verify -e MYSQL_DATABASE=verify -p 127.0.0.1::3306 mysql:8.4 \
+      --gtid-mode=ON --enforce-gtid-consistency=ON --binlog-row-metadata=FULL >/dev/null
     tries=0
     until docker exec "$name" mysqladmin ping -h 127.0.0.1 -uroot -pverify --silent >/dev/null 2>&1; do
       tries=$((tries + 1))
@@ -37,7 +38,7 @@ case "${1:-}" in
     url
     ;;
   down)
-    docker rm -f "$name" >/dev/null && echo "removed $name"
+    docker rm -f -v "$name" >/dev/null && echo "removed $name"
     ;;
   *)
     echo "usage: mysql.sh up|url|doctor|down" >&2
