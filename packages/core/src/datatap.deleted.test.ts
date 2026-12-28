@@ -214,7 +214,7 @@ interface UntypedResources {
 const untyped: UntypedResources = { make: resource };
 
 describe("the calls a batch makes", () => {
-  it("upserts the live rows and deletes the deleted keys, each key reduced to its primary key", async () => {
+  it("deletes the deleted keys and then upserts the live rows, each key reduced to its primary key", async () => {
     expect(
       await callsFor([
         { id: 1, gone: false },
@@ -222,8 +222,8 @@ describe("the calls a batch makes", () => {
         { id: 3, gone: false },
       ]),
     ).toStrictEqual([
-      { call: "upsert", keys: [1, 3] },
       { call: "delete", keys: [{ id: 2 }] },
+      { call: "upsert", keys: [1, 3] },
     ]);
   });
 
@@ -254,8 +254,8 @@ describe("the calls a batch makes", () => {
         { id: 2, gone: false },
       ]),
     ).toStrictEqual([
-      { call: "upsert", keys: [2] },
       { call: "delete", keys: [{ id: 1 }] },
+      { call: "upsert", keys: [2] },
     ]);
   });
 

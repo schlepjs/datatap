@@ -1,7 +1,7 @@
 import { Predicate } from "effect";
 
 import type { Row } from "../destination.ts";
-import { nestedIdentifier, normalizeIdentifier } from "./naming.ts";
+import { MAX_NESTING_DEPTH, nestedIdentifier, normalizeIdentifier } from "./naming.ts";
 import { isIsoTimestamp } from "./timestamp.ts";
 import type { ColumnType, DataRecord } from "./types.ts";
 
@@ -11,8 +11,6 @@ export type Field =
   | { readonly kind: "value"; readonly type: ColumnType; readonly value: Exclude<FieldValue, null> }
   | { readonly kind: "null" }
   | { readonly kind: "unsupported"; readonly description: string };
-
-const MAX_NESTING_DEPTH = 5;
 
 const FIRST_MILLISECOND_OF_YEAR_1 = new Date(0).setUTCFullYear(1, 0, 1);
 const FIRST_MILLISECOND_OF_YEAR_10000 = Date.UTC(10_000, 0, 1);

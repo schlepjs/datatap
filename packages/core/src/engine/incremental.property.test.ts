@@ -17,7 +17,7 @@ import {
   WrittenInstant,
 } from "../property.test-utils.ts";
 import { cursorOrder, reversed } from "./cursor-order.test-utils.ts";
-import { makeCursorTracker } from "./incremental.ts";
+import { lastRealDay, makeCursorTracker } from "./incremental.ts";
 
 const events = resource("events", {
   primaryKey: "id",
@@ -28,6 +28,27 @@ const events = resource("events", {
 const FirstRunCursor = Schema.Union([WrittenInstant, NotACursorText]);
 
 const isNotACursorText = Schema.is(NotACursorText);
+
+const twoDigits = (value: number) => String(value).padStart(2, "0");
+
+const MysqlDate = Schema.Struct({
+  year: intBetween(2023, 2024),
+  month: intBetween(0, 12),
+  day: intBetween(0, 31),
+  hour: intBetween(0, 23),
+});
+
+const writeMysqlDate = ({ year, month, day }: typeof MysqlDate.Type) =>
+  `${year}-${twoDigits(month)}-${twoDigits(day)}`;
+
+const isReal = (value: string) => {
+  const day = new Date(`${value.slice(0, 10)}T00:00:00Z`);
+
+  return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(value.slice(0, 10));
+};
+
+const writeMysqlDateTime = (value: typeof MysqlDate.Type) =>
+  `${writeMysqlDate(value)} ${twoDigits(value.hour)}:00:00`;
 
 const recordAt = (id: number, cursor: unknown) => ({ id, cursor });
 
@@ -81,6 +102,46 @@ describe("incremental cursor order", () => {
         second,
         order: Math.sign(first.epochMicros - second.epochMicros),
       });
+    },
+    { arbitrary: { runs: 1000 } },
+  );
+
+  it.prop(
+    "orders the dates MySQL can store as MySQL does, days that no calendar has included",
+    [MysqlDate, MysqlDate, Schema.Boolean],
+    ([left, right, withTime]) => {
+      const write = withTime ? writeMysqlDateTime : writeMysqlDate;
+      const first = write(left);
+      const second = write(right);
+
+      expect({ first, second, order: cursorOrder(first, second) }).toStrictEqual({
+        first,
+        second,
+        order: first === second ? 0 : first < second ? -1 : 1,
+      });
+    },
+    { arbitrary: { runs: 1000 } },
+  );
+
+  it.prop(
+    "gives a source the last real day at or before the cursor and keeps every real cursor",
+    [MysqlDate, Schema.Boolean],
+    ([date, withTime]) => {
+      const cursor = withTime ? writeMysqlDateTime(date) : writeMysqlDate(date);
+      const given = String(lastRealDay(cursor));
+
+      expect({
+        cursor,
+        given,
+        real: isReal(given),
+        order: cursorOrder(given, cursor),
+      }).toStrictEqual({
+        cursor,
+        given: isReal(cursor) ? cursor : given,
+        real: true,
+        order: isReal(cursor) ? 0 : -1,
+      });
+      expect(given.slice(10)).toBe(cursor.slice(10));
     },
     { arbitrary: { runs: 1000 } },
   );

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { resource } from "../resource.ts";
-import { compare, makeCursorTracker } from "./incremental.ts";
+import { compare, lastRealDay, makeCursorTracker } from "./incremental.ts";
 import type { StoredCursor } from "../schema/types.ts";
 
 const record = <Fields extends object>(fields: Fields) => fields;
@@ -206,6 +206,28 @@ describe("makeCursorTracker", () => {
   });
 
   it.each([
+    [
+      "a day past the end of a month below the next day",
+      ["2024-02-31", "2024-03-01"],
+      "2024-03-01",
+    ],
+    [
+      "a day past the end of a month above the last instant of the month",
+      ["1960-02-30", "1960-02-29T23:59:59.999999Z"],
+      "1960-02-30",
+    ],
+    [
+      "times on one day past the end of a month",
+      ["2024-02-30 09:00:00", "2024-02-30 10:00:00"],
+      "2024-02-30 10:00:00",
+    ],
+    ["month 13 below a timestamp", ["2024-13-01", "2024-01-01"], "2024-01-01"],
+    ["day 32 below a timestamp", ["2024-01-32", "2024-01-01"], "2024-01-01"],
+    [
+      "hour 24 on an impossible day below a timestamp",
+      ["2024-02-31T24:00", "2024-01-01"],
+      "2024-01-01",
+    ],
     ["text", ["apple", "banana", "apricot"], "banana"],
     ["text below a decimal", ["5", "abc"], "5"],
     ["text below a timestamp", ["zzz", "2026-01-01T00:00:00Z"], "2026-01-01T00:00:00Z"],
@@ -222,6 +244,13 @@ describe("makeCursorTracker", () => {
 
     expect(tracker?.state()?.value).toBe(highest);
   });
+
+  it.each([5, "9", "abc", "0000-00-00", "2024-02-29T23:00:00-05:00"])(
+    "gives a source the cursor %s unchanged",
+    (cursor) => {
+      expect(lastRealDay(cursor)).toBe(cursor);
+    },
+  );
 
   it.each([
     ["infinite", Number.POSITIVE_INFINITY],

@@ -91,6 +91,7 @@ export const admitBatch = Effect.fnUntraced(function* (
   resource: Resource,
   tracker: CursorTracker | undefined,
   batch: ReadonlyArray<unknown>,
+  holdsOtherRows: boolean,
 ): Effect.fn.Return<ReadonlyArray<DataRecord>, DataError | TableTakenOver> {
   const admitted: Array<DataRecord> = [];
 
@@ -112,6 +113,14 @@ export const admitBatch = Effect.fnUntraced(function* (
     if (mark !== undefined) {
       if (tracker.lastValue !== mark.from) {
         return yield* new TableTakenOver({ table: resource.table });
+      }
+
+      if (mark.from === undefined && holdsOtherRows) {
+        return yield* new DataError({
+          resource: resource.name,
+          message: `Table "${resource.table}" already holds rows of an earlier load. A copy cannot remove the ones that the source no longer has, so datatap wrote nothing.`,
+          hint: "Run with fullRefresh: true, which empties the table and copies it from the beginning.",
+        });
       }
 
       tracker.reach(mark.to);

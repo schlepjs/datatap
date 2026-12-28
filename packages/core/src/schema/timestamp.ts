@@ -13,7 +13,7 @@ const LARGEST_OFFSET_HOURS = 15;
 
 const isLeapYear = (year: number) => year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
 
-const daysInMonth = (year: number, month: number) =>
+export const daysInMonth = (year: number, month: number) =>
   month === 2 && isLeapYear(year) ? 29 : (DAYS_IN_MONTH[month - 1] ?? 0);
 
 export const parseIsoTimestampMicros = (value: string): bigint | undefined => {

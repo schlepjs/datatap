@@ -1,7 +1,11 @@
 import { Predicate } from "effect";
 
 import type { Resource } from "../resource.ts";
-import { parseIsoTimestampMicros } from "../schema/timestamp.ts";
+import {
+  daysInMonth,
+  formatUtcTimestampMicros,
+  parseIsoTimestampMicros,
+} from "../schema/timestamp.ts";
 import type { DataRecord, StoredCursor } from "../schema/types.ts";
 import type { CursorValue } from "../writes.ts";
 import { canonicalJson, fingerprint } from "./fingerprint.ts";
@@ -38,7 +42,12 @@ export interface CursorTracker {
 type StringCursor =
   | { readonly kind: "text"; readonly rank: 0; readonly text: string }
   | { readonly kind: "decimal"; readonly rank: 1; readonly match: RegExpExecArray }
-  | { readonly kind: "timestamp"; readonly rank: 2; readonly micros: bigint };
+  | {
+      readonly kind: "timestamp";
+      readonly rank: 2;
+      readonly micros: bigint;
+      readonly pastMicros: bigint;
+    };
 
 type ParsedCursor =
   | { readonly kind: "number"; readonly value: number }
@@ -125,17 +134,48 @@ const instantMicrosReadingUtc = (value: string) => {
   return parseIsoTimestampMicros(ZONELESS_ISO_DATE_TIME.test(value) ? `${value}Z` : value);
 };
 
+const MICROS_PER_DAY = 86_400_000_000n;
+
+const LONGEST_MONTH = 31;
+
+const dayInCalendarGap = (value: string): StringCursor | undefined => {
+  const day = Number(value.slice(8, 10));
+
+  if (!(ISO_DATE.test(value) || ZONELESS_ISO_DATE_TIME.test(value)) || day > LONGEST_MONTH) {
+    return undefined;
+  }
+
+  const year = value.slice(0, 4);
+  const month = Number(value.slice(5, 7));
+  const firstOfMonth = `${year}-${month === 0 ? "01" : value.slice(5, 7)}-01`;
+  const start = instantMicrosReadingUtc(firstOfMonth);
+  const startAtTime = instantMicrosReadingUtc(firstOfMonth + value.slice(10));
+
+  if (start === undefined || startAtTime === undefined) {
+    return undefined;
+  }
+
+  const daysBeforeGap = day === 0 ? 0 : daysInMonth(Number(year), month);
+
+  return {
+    kind: "timestamp",
+    rank: 2,
+    micros: start + BigInt(daysBeforeGap) * MICROS_PER_DAY - 1n,
+    pastMicros: 1n + BigInt(month * 32 + day) * MICROS_PER_DAY + startAtTime - start,
+  };
+};
+
 const classify = (value: string): StringCursor => {
   const micros = instantMicrosReadingUtc(value);
 
   if (micros !== undefined) {
-    return { kind: "timestamp", rank: 2, micros };
+    return { kind: "timestamp", rank: 2, micros, pastMicros: 0n };
   }
 
   const match = CANONICAL_DECIMAL.exec(value);
 
   return match === null
-    ? { kind: "text", rank: 0, text: value }
+    ? (dayInCalendarGap(value) ?? { kind: "text", rank: 0, text: value })
     : { kind: "decimal", rank: 1, match };
 };
 
@@ -144,13 +184,25 @@ const parseCursor = (value: CursorValue): ParsedCursor =>
     ? { kind: "number", value }
     : { kind: "string", value, parsed: classify(value) };
 
+export const lastRealDay = (value: CursorValue): CursorValue => {
+  if (typeof value !== "string") {
+    return value;
+  }
+
+  const parsed = classify(value);
+
+  return parsed.kind === "timestamp" && parsed.pastMicros > 0n
+    ? formatUtcTimestampMicros(parsed.micros).slice(0, 10) + value.slice(10)
+    : value;
+};
+
 const compareClassifiedStrings = (left: StringCursor, right: StringCursor): Order => {
   if (left.kind === "decimal" && right.kind === "decimal") {
     return compareDecimals(left.match, right.match);
   }
 
   if (left.kind === "timestamp" && right.kind === "timestamp") {
-    return orderOf(left.micros, right.micros);
+    return orderOf(left.micros, right.micros) || orderOf(left.pastMicros, right.pastMicros);
   }
 
   if (left.kind === "text" && right.kind === "text") {

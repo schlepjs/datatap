@@ -103,8 +103,6 @@ export const NotACursorText = Schema.Literals([
   "0000-00-00 00:00:00",
   "0000-00-00T00:00:00Z",
   "2026-13-01",
-  "2026-02-30",
-  "2025-02-29",
   "2026-04-31T10:00:00Z",
   "2026-01-01T24:00",
   "2026-01-01T24:00:00Z",
@@ -112,7 +110,14 @@ export const NotACursorText = Schema.Literals([
   "null",
 ]);
 
+const DayInCalendarGapText = Schema.String.check(
+  Schema.isPattern(
+    /^202[34]-(?:02-(?:29|3[01])|0[469]-31|0[0-3]-00|00-[0-3]\d)(?: 0[0-2]:00:00)?$/,
+  ),
+);
+
 export const CursorString = Schema.Union([
+  DayInCalendarGapText,
   TimestampSpelling,
   NotACursorText,
   DecimalText,

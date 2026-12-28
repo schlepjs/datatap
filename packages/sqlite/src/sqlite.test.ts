@@ -70,6 +70,24 @@ describe("sqlite destination", () => {
       { tenant: "9007199254740994", slug: "a" },
     ]);
   });
+
+  it("keeps a new key when the same batch deletes one that the table's collation takes for it", async () => {
+    database.exec("CREATE TABLE tags (id TEXT COLLATE NOCASE PRIMARY KEY, n INTEGER)");
+
+    const tags = resource("tags", {
+      write: "merge",
+      primaryKey: "id",
+      deleted: (record: { readonly gone?: boolean }) => record.gone === true,
+      load: () => [
+        { id: "RED", n: 2 },
+        { id: "red", gone: true },
+      ],
+    });
+
+    await datatap({ destination: sqlite({ database }) }).run(tags);
+
+    expect(select("SELECT id, n FROM tags")).toStrictEqual([{ id: "RED", n: 2 }]);
+  });
 });
 
 describe("sqlite destination with a file path", () => {

@@ -143,4 +143,39 @@ describe("run options", () => {
 
     expect(result.resources[0]?.rowCount).toBe(1);
   });
+
+  it("asks the source for records since a real day when the stored cursor is a day that no calendar has", async () => {
+    const destination = memory();
+    const stored = [{ id: 1, day: "2024-02-20" }];
+    const asked: Array<unknown> = [];
+    const days = resource("days", {
+      primaryKey: "id",
+      write: "merge",
+      cursor: { field: "day" },
+      load: ({ lastValue }) => {
+        asked.push(lastValue);
+
+        return lastValue === undefined
+          ? [...stored]
+          : stored.filter(({ day }) => Date.parse(day) >= Date.parse(String(lastValue)));
+      },
+    });
+    const tap = datatap({ destination });
+
+    await tap.run(days);
+
+    for (const [id, day] of [
+      [2, "2024-02-31"],
+      [3, "2024-03-01"],
+      [4, "2024-03-05"],
+    ] as const) {
+      stored.push({ id, day });
+      await tap.run(days);
+    }
+
+    expect({ asked, ids: destination.rows("days").map(({ id }) => id) }).toStrictEqual({
+      asked: [undefined, "2024-02-20", "2024-02-29", "2024-03-01"],
+      ids: [1, 2, 3, 4],
+    });
+  });
 });
