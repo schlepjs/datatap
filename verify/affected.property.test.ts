@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { planSelection, readChangedFiles } from "./affected.ts";
+import { planSelection, readChangedFiles, sqlTestJobsOf } from "./affected.ts";
 
 const ROOT = join(import.meta.dirname, "..");
 
@@ -214,6 +214,24 @@ describe("affected selection planner", () => {
       expect(allPlannedVerifyTargets(plan).size).toBe(0);
       expect(plan.build).toBe(false);
       expect(plan.formal).toBe(false);
+    },
+  );
+});
+
+describe("SQL test jobs", () => {
+  it.prop(
+    "run each selected package in exactly one job and start no empty job",
+    [Schema.Array(PackageDir).check(Schema.isMinLength(1), Schema.isMaxLength(4))],
+    ([packages]) => {
+      const { sqlPackages } = planSelection({
+        event: "pull_request",
+        changedFiles: packages.map((pkg) => `packages/${pkg}/src/index.ts`),
+        root: ROOT,
+      });
+      const jobs = sqlTestJobsOf(sqlPackages);
+
+      expect(jobs.flat().toSorted()).toStrictEqual([...sqlPackages].toSorted());
+      expect(jobs.every((job) => job.length > 0)).toBe(true);
     },
   );
 });

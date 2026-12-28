@@ -24,7 +24,7 @@ jobs:
       run_test_core: ${{ steps.select.outputs.run_test_core }}
       test_core_args: ${{ steps.select.outputs.test_core_args }}
       run_test_sql: ${{ steps.select.outputs.run_test_sql }}
-      test_sql_args: ${{ steps.select.outputs.test_sql_args }}
+      test_sql_jobs: ${{ steps.select.outputs.test_sql_jobs }}
       run_test_fs: ${{ steps.select.outputs.run_test_fs }}
       test_fs_args: ${{ steps.select.outputs.test_fs_args }}
       run_build: ${{ steps.select.outputs.run_build }}
@@ -156,7 +156,7 @@ jobs:
           max-seconds: ${{ matrix.node == '26' && '120' || '150' }}
 
   test-sql:
-    name: Test SQL destinations (Node ${{ matrix.node }})
+    name: Test SQL destinations (${{ matrix.job.packages }}, Node ${{ matrix.node }})
     needs: plan
     if: needs.plan.outputs.run_test_sql == 'true'
     runs-on: ubuntu-latest
@@ -164,6 +164,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        job: ${{ fromJson(needs.plan.outputs.test_sql_jobs) }}
         node: ${{ fromJson(needs.plan.outputs.node_matrix) }}
     services:
       postgres:
@@ -221,17 +222,17 @@ jobs:
       - name: Run test shard (budget 90s)
         run: |
           t0="$(date +%s)"
-          vp test ${{ needs.plan.outputs.test_sql_args }}
+          vp test ${{ matrix.job.args }}
           elapsed=$(( $(date +%s) - t0 ))
           budget="90"
-          echo "test-sql (Node ${{ matrix.node }}): ${elapsed}s (budget: ${budget}s)"
+          echo "test-sql (${{ matrix.job.packages }}, Node ${{ matrix.node }}): ${elapsed}s (budget: ${budget}s)"
           if [ "$elapsed" -gt "$budget" ]; then
             echo "::error::test-sql exceeded ${budget}s budget (took ${elapsed}s)"
             exit 1
           fi
       - uses: ./.github/actions/check-budget
         with:
-          label: Test SQL destinations (Node ${{ matrix.node }})
+          label: Test SQL destinations (${{ matrix.job.packages }}, Node ${{ matrix.node }})
           max-seconds: ${{ steps.setup.outputs.cache-hit == 'true' && '150' || '180' }}
 
   test-filesystem:
@@ -397,6 +398,7 @@ jobs:
         with:
           filter: blob:none
           fetch-depth: 0
+      - uses: ./.github/actions/mysql-gtid
       - id: setup
         uses: ./.github/actions/setup-repo
       - run: vp run verify:all -- --destination mysql
