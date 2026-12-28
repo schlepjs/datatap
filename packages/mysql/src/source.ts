@@ -1,6 +1,8 @@
 import type { CursorValue, Resource, SourceRow, Writes } from "@datatap/core";
 import { sqlSource } from "@datatap/sql";
 
+import { changesResource } from "./changes/resource.ts";
+import type { MysqlChangesOptions } from "./changes/resource.ts";
 import { MysqlClient } from "./connection.ts";
 import { classifyMysqlError } from "./failures.ts";
 import type { MysqlOptions } from "./mysql.ts";
@@ -25,11 +27,18 @@ export interface MysqlSource {
   readonly tables: (options?: {
     readonly configure?: ((table: DiscoveredTable) => MysqlTableOptions | false) | undefined;
   }) => Promise<ReadonlyArray<Resource>>;
+  readonly changes: (name: string, options: MysqlChangesOptions) => Resource;
 }
 
-export const mysqlSource = (options: MysqlOptions): MysqlSource =>
-  sqlSource({
+export const mysqlSource = (options: MysqlOptions): MysqlSource => {
+  const base = sqlSource({
     name: "mysql",
     reader: mysqlReader(MysqlClient.layer(options, options.database)),
     classify: classifyMysqlError,
   });
+
+  return {
+    ...base,
+    changes: (name, changes) => changesResource(base, options, name, changes),
+  };
+};

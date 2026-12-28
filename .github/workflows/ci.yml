@@ -213,6 +213,7 @@ jobs:
           filter: blob:none
           fetch-depth: 0
       - uses: ./.github/actions/postgres-logical
+      - uses: ./.github/actions/mysql-gtid
       - id: setup
         uses: ./.github/actions/setup-repo
         with:
@@ -360,6 +361,7 @@ jobs:
           filter: blob:none
           fetch-depth: 0
       - uses: ./.github/actions/postgres-logical
+      - uses: ./.github/actions/mysql-gtid
       - id: setup
         uses: ./.github/actions/setup-repo
       - run: vp run verify:all -- --destination postgres
