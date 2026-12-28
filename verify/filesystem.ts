@@ -4,7 +4,7 @@ import type { FileFormat, Storage } from "datatap/filesystem";
 import { existsSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 
-import { isString, read } from "./read.ts";
+import { isObject, isString, read } from "./read.ts";
 import { parseState } from "./report.ts";
 import { SNAPSHOT_TABLES } from "./rows/tables.ts";
 import type { Snapshot, StoredState } from "./report.ts";
@@ -127,11 +127,9 @@ const manifestOf = async (storage: Storage, table: string, json: string): Promis
   files: ((await committedFiles(storage, table)) ?? []).map((file) => file.key),
 });
 
-const parseRow = (line: string): StoredRow => toStoredRow(JSON.parse(line));
-
-export const snapshotFilesystem = async (target: FilesystemTarget): Promise<Snapshot> => {
-  const storage = await storageOf(target);
-  const readRows = async (key: string) => {
+const rowReader =
+  (storage: Storage) =>
+  async (key: string): Promise<ReadonlyArray<object>> => {
     const object = await storage.read(key);
 
     if (object === undefined) {
@@ -144,7 +142,7 @@ export const snapshotFilesystem = async (target: FilesystemTarget): Promise<Snap
       new Uint8Array(buffer).set(object.body);
       const rows = await parquetReadObjects({ file: buffer, utf8: true });
 
-      return rows.map(toStoredRow);
+      return rows;
     }
 
     if (key.endsWith(".jsonl")) {
@@ -152,11 +150,26 @@ export const snapshotFilesystem = async (target: FilesystemTarget): Promise<Snap
         .decode(object.body)
         .split("\n")
         .filter((line) => line !== "")
-        .map(parseRow);
+        .flatMap((line) => {
+          const row = read(isObject, JSON.parse(line));
+
+          return row === undefined ? [] : [row];
+        });
     }
 
     throw new Error(`Unsupported file format for ${key}`);
   };
+
+export const committedRows = async (target: FilesystemTarget, table: string) => {
+  const storage = await storageOf(target);
+  const files = (await committedFiles(storage, table)) ?? [];
+
+  return (await Promise.all(files.map((file) => rowReader(storage)(file.key)))).flat();
+};
+
+export const snapshotFilesystem = async (target: FilesystemTarget): Promise<Snapshot> => {
+  const storage = await storageOf(target);
+  const readRows = rowReader(storage);
   const manifests = new Map(
     (
       await Promise.all(
@@ -179,7 +192,7 @@ export const snapshotFilesystem = async (target: FilesystemTarget): Promise<Snap
     await Promise.all(
       [...manifests].map(async ([table, manifest]): Promise<[string, ReadonlyArray<StoredRow>]> => [
         table,
-        (await Promise.all(manifest.files.map(readRows))).flat(),
+        (await Promise.all(manifest.files.map(readRows))).flat().map(toStoredRow),
       ]),
     ),
   );

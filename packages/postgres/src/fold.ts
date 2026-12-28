@@ -1,10 +1,11 @@
+import { lsnColumnTaken } from "@datatap/sql";
 import type { SourceRow, SourceValue } from "@datatap/sql";
 import { Schema } from "effect";
 
 import { LSN_FIELD, lsnValue } from "./lsn.ts";
 import type { PgoutputMessage, Relation, Tuple } from "./pgoutput.ts";
 
-export interface ChangeFault {
+interface ChangeFault {
   readonly message: string;
   readonly hint: string;
 }
@@ -218,6 +219,12 @@ const foldAll = (
         const relation = ours(message.relation);
 
         if (relation !== undefined) {
+          if (relation.columns.some((column) => column.name === LSN_FIELD)) {
+            const { message: reason, hint } = lsnColumnTaken(relation.name);
+
+            return fail(reason, hint);
+          }
+
           pending.push(...apply(message, relation, parse, primaryKey));
         }
 

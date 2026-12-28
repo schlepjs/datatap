@@ -1,3 +1,5 @@
+export const MAX_NESTING_DEPTH = 5;
+
 const SIMPLE_SNAKE = /^[a-z][a-z\d]*(?:_[a-z\d]+)*$/;
 const ACRONYM_BOUNDARY = /([A-Z]+)([A-Z][a-z])/g;
 const CASE_BOUNDARY = /([a-z\d])([A-Z])/g;

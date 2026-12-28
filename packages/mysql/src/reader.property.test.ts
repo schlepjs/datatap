@@ -6,6 +6,7 @@ import { createConnection, createPool } from "mysql2/promise";
 import type { Connection, Pool } from "mysql2/promise";
 import { afterAll, beforeAll, inject } from "vite-plus/test";
 
+import { MysqlClient } from "./connection.ts";
 import { mysqlReader } from "./reader.ts";
 import { freshName, quoted } from "./readback.test-utils.ts";
 
@@ -42,7 +43,7 @@ const valueOf = (sql: string, values: ReadonlyArray<SqlValue>) =>
     const rows = yield* reader.query({ sql, values });
 
     return rows[0]?.["v"];
-  }).pipe(Effect.provide(mysqlReader({ pool }, database)));
+  }).pipe(Effect.provide(mysqlReader(MysqlClient.layer({ pool }, database))));
 
 const probed = Effect.fnUntraced(function* (
   column: "ts" | "flag" | "small",
@@ -190,7 +191,7 @@ describe("mysql reader decoding", () => {
           matched: [id],
           warnings: [],
         });
-      }).pipe(Effect.provide(mysqlReader({ pool }, database))),
+      }).pipe(Effect.provide(mysqlReader(MysqlClient.layer({ pool }, database)))),
   );
 
   it.effect.prop(

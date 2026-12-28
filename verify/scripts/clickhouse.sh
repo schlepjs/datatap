@@ -43,7 +43,7 @@ case "${1:-}" in
     url
     ;;
   down)
-    docker rm -f "$name" >/dev/null && echo "removed $name"
+    docker rm -f -v "$name" >/dev/null && echo "removed $name"
     ;;
   *)
     echo "usage: clickhouse.sh up|url|doctor|down" >&2

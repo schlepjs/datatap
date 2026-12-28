@@ -18,10 +18,10 @@ description: Each batch writes and commits the state in its own transaction befo
  
 --- a/packages/core/src/engine/load.ts
 +++ b/packages/core/src/engine/load.ts
-@@ -251,6 +251,10 @@ export const loadResource = Effect.fn("loadResource")(function* (
- 
-       const open = yield* claim;
-       const records = yield* admitBatch(resource, open.tracker, batch);
+@@ -273,6 +273,10 @@ export const loadResource = Effect.fn("loadResource")(function* (
+         batch,
+         open.state.schema !== undefined && !emptiesTable && resumed === undefined,
+       );
 +      yield* transaction.writeState(
 +        resource.table,
 +        yield* serializeState(resource.table, { version: 2, schema: open.table, cursor: open.tracker?.state() }),

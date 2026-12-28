@@ -34,6 +34,11 @@ const SQL_SHARD: ReadonlyArray<string> = [
   "sqlite",
   "sql",
 ];
+const SQL_TEST_JOBS: ReadonlyArray<ReadonlyArray<string>> = [
+  ["duckdb"],
+  ["mysql"],
+  ["clickhouse", "postgres", "sqlite", "sql"],
+];
 const FS_SHARD: ReadonlyArray<string> = ["filesystem", "redis"];
 const ALL_VERIFY_NON_DOCKER: ReadonlyArray<VerifyTarget> = [
   { target: "sqlite", args: "--destination sqlite" },
@@ -57,6 +62,7 @@ const FORMAL_PREFIXES: ReadonlyArray<string> = [
   ".agents/skills/engine-load-protocol/",
   ".agents/skills/sql-transaction-protocol/",
   ".agents/skills/postgres-changes-protocol/",
+  ".agents/skills/mysql-changes-protocol/",
   "verify/formal/",
 ];
 
@@ -242,6 +248,15 @@ export const planSelection = ({
   };
 };
 
+export const sqlTestJobsOf = (
+  sqlPackages: ReadonlyArray<string>,
+): ReadonlyArray<ReadonlyArray<string>> =>
+  SQL_TEST_JOBS.flatMap((job) => {
+    const selected = job.filter((pkg) => sqlPackages.includes(pkg));
+
+    return selected.length === 0 ? [] : [selected];
+  });
+
 const testArgsFor = (packages: ReadonlyArray<string>): string => {
   const paths = packages.map((pkg) => `packages/${pkg}`).join(" ");
   const includes = packages.map((pkg) => `--coverage.include='packages/${pkg}/src/**'`).join(" ");
@@ -289,13 +304,17 @@ const main = () => {
         : null;
 
   const plan = planSelection({ event, changedFiles, root: process.cwd() });
+  const sqlTestJobs = sqlTestJobsOf(plan.sqlPackages).map((packages) => ({
+    packages: packages.join(", "),
+    args: testArgsFor(packages),
+  }));
   const outputs = {
     full: String(plan.full),
     node_matrix: JSON.stringify(plan.nodeMatrix),
     run_test_core: String(plan.corePackages.length > 0),
     test_core_args: testArgsFor(plan.corePackages),
     run_test_sql: String(plan.sqlPackages.length > 0),
-    test_sql_args: testArgsFor(plan.sqlPackages),
+    test_sql_jobs: JSON.stringify(sqlTestJobs),
     run_test_fs: String(plan.fsPackages.length > 0),
     test_fs_args: testArgsFor(plan.fsPackages),
     run_build: String(plan.build),

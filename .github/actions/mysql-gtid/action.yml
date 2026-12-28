@@ -1,0 +1,15 @@
+name: Enable MySQL GTIDs
+description: Turn on GTIDs and full row metadata on the MySQL service container, because a service container cannot take a command
+
+runs:
+  using: composite
+  steps:
+    - name: Set gtid_mode = ON and binlog_row_metadata = FULL
+      shell: bash
+      run: |
+        container="$(docker ps --filter ancestor=mysql:8.4 --format '{{.ID}}' | head -n 1)"
+        sql() { docker exec "$container" sh -c 'mysql -h 127.0.0.1 -uroot -p"$MYSQL_ROOT_PASSWORD" -N -e "$1"' sh "$1"; }
+        sql "SET PERSIST enforce_gtid_consistency = ON"
+        for mode in OFF_PERMISSIVE ON_PERMISSIVE ON; do sql "SET PERSIST gtid_mode = $mode"; done
+        sql "SET PERSIST binlog_row_metadata = FULL"
+        sql "SELECT @@global.gtid_mode, @@global.binlog_row_metadata"

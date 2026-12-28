@@ -31,7 +31,7 @@ case "${1:-}" in
     url
     ;;
   down)
-    docker rm -f "$name" >/dev/null && echo "removed $name"
+    docker rm -f -v "$name" >/dev/null && echo "removed $name"
     ;;
   *)
     echo "usage: floci.sh up|url|down" >&2

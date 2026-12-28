@@ -49,8 +49,36 @@ export const sqlSourceTables = async (target: SourceTarget, pageSize: number) =>
   const source = await openSource(target);
 
   if (options.changes) {
+    if (target.kind === "mysql") {
+      const { mysqlSource } = await import("datatap/mysql");
+
+      return {
+        events: undefined,
+        customers: source.table("customers", { write: "replace", primaryKey: "id", pageSize }),
+        orders: mysqlSource({ uri: target.url, database: target.database }).changes("orders", {
+          primaryKey: "id",
+          pageSize,
+        }),
+      };
+    }
+
+    if (target.kind === "duckdb") {
+      const { duckdbSource } = await import("datatap/duckdb");
+
+      return {
+        events: undefined,
+        customers: source.table("customers", { write: "replace", primaryKey: "id", pageSize }),
+        orders: duckdbSource({ path: target.path }).changes("orders", {
+          primaryKey: "id",
+          pageSize,
+        }),
+      };
+    }
+
     if (target.kind !== "postgres") {
-      throw new TypeError("--changes follows a Postgres source, so pass --source-postgres");
+      throw new TypeError(
+        "--changes follows --source-postgres, --source-mysql or a DuckLake --source-duckdb",
+      );
     }
 
     const { postgresSource } = await import("datatap/postgres");

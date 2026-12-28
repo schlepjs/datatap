@@ -11,12 +11,12 @@ usage() {
   exit 2
 }
 
-ALL_JOURNEYS="drift windows crash resume deadline incremental failure schema overlap-subset overlap-locked overlap-concurrent cancel cancel-lock cancel-commit destination-failure dependent dependent-drop dependent-concurrent search graphql graphql-resume graphql-throttled graphql-dependent graphql-nested deletes sql-source-sqlite sql-source-duckdb sql-source-postgres sql-source-mysql sql-source-changes sql-source-tables file-source pending-apply pending-final crash-open-stage"
-FILE_JOURNEYS="crash resume deadline incremental failure schema overlap-concurrent cancel destination-failure dependent dependent-drop dependent-concurrent search graphql graphql-resume graphql-throttled graphql-dependent graphql-nested deletes sql-source-sqlite sql-source-duckdb sql-source-postgres sql-source-mysql sql-source-changes sql-source-tables file-source"
-DUCKDB_JOURNEYS="drift windows crash resume deadline incremental failure schema overlap-locked cancel cancel-lock destination-failure dependent dependent-drop dependent-concurrent search graphql graphql-resume graphql-throttled graphql-dependent graphql-nested deletes sql-source-sqlite sql-source-duckdb sql-source-postgres sql-source-mysql sql-source-changes sql-source-tables file-source"
-CLICKHOUSE_JOURNEYS="drift windows crash resume deadline incremental failure schema overlap-subset overlap-locked overlap-concurrent cancel cancel-commit destination-failure dependent dependent-drop dependent-concurrent search graphql graphql-resume graphql-throttled graphql-dependent graphql-nested deletes sql-source-sqlite sql-source-duckdb sql-source-postgres sql-source-mysql sql-source-changes sql-source-tables file-source pending-apply pending-final crash-open-stage"
+ALL_JOURNEYS="drift windows crash resume deadline incremental failure schema overlap-subset overlap-locked overlap-concurrent cancel cancel-lock cancel-commit destination-failure dependent dependent-drop dependent-concurrent search graphql graphql-resume graphql-throttled graphql-dependent graphql-nested deletes sql-source-sqlite sql-source-duckdb sql-source-postgres sql-source-mysql sql-source-changes sql-source-changes-mysql sql-source-changes-ducklake sql-source-tables file-source pending-apply pending-final crash-open-stage"
+FILE_JOURNEYS="crash resume deadline incremental failure schema overlap-concurrent cancel destination-failure dependent dependent-drop dependent-concurrent search graphql graphql-resume graphql-throttled graphql-dependent graphql-nested deletes sql-source-sqlite sql-source-duckdb sql-source-postgres sql-source-mysql sql-source-changes sql-source-changes-mysql sql-source-changes-ducklake sql-source-tables file-source"
+DUCKDB_JOURNEYS="drift windows crash resume deadline incremental failure schema overlap-locked cancel cancel-lock destination-failure dependent dependent-drop dependent-concurrent search graphql graphql-resume graphql-throttled graphql-dependent graphql-nested deletes sql-source-sqlite sql-source-duckdb sql-source-postgres sql-source-mysql sql-source-changes sql-source-changes-mysql sql-source-changes-ducklake sql-source-tables file-source"
+CLICKHOUSE_JOURNEYS="drift windows crash resume deadline incremental failure schema overlap-subset overlap-locked overlap-concurrent cancel cancel-commit destination-failure dependent dependent-drop dependent-concurrent search graphql graphql-resume graphql-throttled graphql-dependent graphql-nested deletes sql-source-sqlite sql-source-duckdb sql-source-postgres sql-source-mysql sql-source-changes sql-source-changes-mysql sql-source-changes-ducklake sql-source-tables file-source pending-apply pending-final crash-open-stage"
 CLICKHOUSE_ONLY_JOURNEYS="pending-apply pending-final crash-open-stage"
-REDIS_JOURNEYS="crash-open-stage windows crash resume deadline incremental failure schema overlap-subset overlap-concurrent cancel destination-failure dependent dependent-drop dependent-concurrent search graphql graphql-resume graphql-throttled graphql-dependent graphql-nested deletes sql-source-sqlite sql-source-duckdb sql-source-postgres sql-source-mysql sql-source-changes sql-source-tables file-source"
+REDIS_JOURNEYS="crash-open-stage windows crash resume deadline incremental failure schema overlap-subset overlap-concurrent cancel destination-failure dependent dependent-drop dependent-concurrent search graphql graphql-resume graphql-throttled graphql-dependent graphql-nested deletes sql-source-sqlite sql-source-duckdb sql-source-postgres sql-source-mysql sql-source-changes sql-source-changes-mysql sql-source-changes-ducklake sql-source-tables file-source"
 SERIAL_JOURNEYS="deadline"
 PG_SERIAL_JOURNEYS="overlap-locked cancel-lock cancel-commit destination-failure"
 duckdb_skip_reason() {
@@ -352,10 +352,13 @@ journey_resume() {
 
 journey_deadline() {
   serve deadline-finish.server --page-delay-ms 120
+  deadline=550
   attempt=1
   while [ "$attempt" -le 20 ]; do
-    run_now "deadline-$attempt.run" "$api" --deadline 550
-    grep -q '"status":"partial"' "$evidence/deadline-$attempt.run.log" || break
+    run_now "deadline-$attempt.run" "$api" --deadline "$deadline"
+    log="$evidence/deadline-$attempt.run.log"
+    grep -q '"status":"partial"\|"status":"skipped"' "$log" || break
+    grep -q '"status":"skipped"' "$log" && deadline=$((deadline + 200))
     attempt=$((attempt + 1))
   done
   stop "$server_pid"
@@ -830,6 +833,77 @@ journey_sql_source_changes() {
   source_target=""
 }
 
+changes_run() {
+  step="$1"
+  shift
+  node "$harness" source-fingerprint $source_target >"$evidence/$journey-$step.before.log"
+  run_target="$source_target"
+  source_target="$reader_target"
+  run_source "$journey-$step.run" --changes --only orders "$@"
+  source_target="$run_target"
+  node "$harness" source-fingerprint $source_target >"$evidence/$journey-$step.after.log"
+  check "$journey/$step"
+}
+
+follow_changes_journey() {
+  journey="sql-source-changes-$1"
+  source_schema="${schema_prefix}_$(echo "$journey" | tr - _)_src"
+  reader="r_${schema_prefix#verify_}"
+  case "$1" in
+    mysql)
+      source_target="--source-mysql $source_mysql_url --source-schema $source_schema"
+      reader_url="$(echo "$source_mysql_url" | sed "s#//[^@]*@\([^/]*\)/[^?]*#//$reader:verify@\1/$source_schema#")"
+      reader_target="--source-mysql $reader_url --source-schema $source_schema"
+      seed_source --source-reader "$reader"
+      node "$harness" source-grants $source_target --source-reader "$reader" >"$evidence/$journey-killed-copy.grants.log"
+      ;;
+    ducklake)
+      mkdir "$evidence/$journey.lake"
+      source_target="--source-duckdb ducklake:$evidence/$journey.lake/meta.ducklake"
+      reader_target="$source_target"
+      seed_source
+      ;;
+  esac
+  changes_run killed-copy --kill-after resource-checkpointed
+  seed_source --mutate during-copy
+  changes_run resumed-copy
+  changes_run catch-up
+  seed_source --mutate change
+  changes_run change
+  changes_run repeat
+  seed_source --mutate bulk
+  changes_run killed-change --kill-after batch-loaded
+  changes_run rerun
+  seed_source --mutate overlap
+  changes_run overlap --overlap
+  changes_run settled
+  seed_source --mutate truncate
+  seed_source --mutate after-truncate
+  changes_run truncate
+  if [ "$1" = ducklake ]; then
+    seed_source --mutate recreate
+    changes_run recreated
+  fi
+  changes_run full-refresh --full-refresh
+  seed_source --mutate after-recover
+  changes_run after-refresh
+  if [ "$1" = ducklake ]; then
+    seed_source --mutate before-expiry
+    seed_source --mutate expire
+    changes_run expired
+    changes_run after-expiry --full-refresh
+  fi
+  source_target=""
+}
+
+journey_sql_source_changes_mysql() {
+  follow_changes_journey mysql
+}
+
+journey_sql_source_changes_ducklake() {
+  follow_changes_journey ducklake
+}
+
 journey_sql_source_tables() {
   journey=sql-source-tables
   source_target="--source-sqlite $evidence/$journey.source.db"
@@ -974,6 +1048,10 @@ for journey in $journeys; do
   fi
   if [ "$journey" = sql-source-changes ] && [ -z "$source_postgres_url" ]; then
     echo "== $journey (skipped: it follows a Postgres source with wal_level = logical; pass --source-postgres URL, or run against --postgres)"
+    continue
+  fi
+  if [ "$journey" = sql-source-changes-mysql ] && [ -z "$source_mysql_url" ]; then
+    echo "== $journey (skipped: it follows a MySQL source with gtid_mode = ON; pass --source-mysql URL, or run against --mysql)"
     continue
   fi
   if [ "$journey" = sql-source-mysql ] && [ -z "$source_mysql_url" ]; then

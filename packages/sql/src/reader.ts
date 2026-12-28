@@ -5,15 +5,20 @@ import type { Effect } from "effect";
 
 import type { DiscoveredTable } from "./discover.ts";
 import type { SqlDialect } from "./dialect.ts";
-import type { SqlStatement } from "./statement.ts";
+import type { SqlStatement, SqlValue } from "./statement.ts";
 
 export type { SourceRow, SourceValue };
 
-export type KeyPlaceholder = (column: string, placeholder: string) => string;
+export type KeyCondition = (
+  column: string,
+  operator: "=" | ">" | ">=",
+  placeholder: string,
+  value: SqlValue,
+) => string;
 
 export interface TableReading {
   readonly columns: string;
-  readonly keyPlaceholder: KeyPlaceholder;
+  readonly keyCondition: KeyCondition;
 }
 
 export class SqlReader extends Context.Service<

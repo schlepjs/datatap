@@ -120,17 +120,24 @@ const windowsOf = (position: string | undefined) => {
   };
 };
 
+const jsonPosition = (position: string | undefined) =>
+  position?.startsWith("{") === true ? position : undefined;
+
 const progressOf = (state: unknown): ProgressState | null => {
   const progress = read(isObject, state, "progress");
 
-  return progress === undefined
-    ? null
-    : {
-        loadId: read(isString, progress, "loadId"),
-        page: pageOf(read(isString, progress, "position")),
-        after: afterOf(read(isString, progress, "position")),
-        windows: windowsOf(read(isString, progress, "position")),
-      };
+  if (progress === undefined) {
+    return null;
+  }
+
+  const position = jsonPosition(read(isString, progress, "position"));
+
+  return {
+    loadId: read(isString, progress, "loadId"),
+    page: pageOf(position),
+    after: afterOf(position),
+    windows: windowsOf(position),
+  };
 };
 
 export const parseState = (json: string): TableState => {

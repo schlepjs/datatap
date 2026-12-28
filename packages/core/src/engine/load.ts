@@ -13,7 +13,7 @@ import { whenCancelled } from "../abort.ts";
 import { DestinationClient } from "./client.ts";
 import type { TransactionClient } from "./client.ts";
 import { admitBatch, extractItems } from "./extract.ts";
-import { makeCursorTracker } from "./incremental.ts";
+import { lastRealDay, makeCursorTracker } from "./incremental.ts";
 import type { CursorTracker } from "./incremental.ts";
 import { itemReader } from "./item-reader.ts";
 import type { ItemReader } from "./item-reader.ts";
@@ -267,7 +267,12 @@ export const loadResource = Effect.fn("loadResource")(function* (
       pending = [];
 
       const open = yield* claim;
-      const records = yield* admitBatch(resource, open.tracker, batch);
+      const records = yield* admitBatch(
+        resource,
+        open.tracker,
+        batch,
+        open.state.schema !== undefined && !emptiesTable && resumed === undefined,
+      );
 
       if (records.length === 0) {
         return open;
@@ -293,12 +298,12 @@ export const loadResource = Effect.fn("loadResource")(function* (
           deletedCount,
         );
 
-        if (live.length > 0) {
-          yield* transaction.upsert(evolution.table, live);
-        }
-
         if (gone.length > 0 && remove !== undefined) {
           yield* remove(evolution.table, gone);
+        }
+
+        if (live.length > 0) {
+          yield* transaction.upsert(evolution.table, live);
         }
       } else {
         yield* transaction.insert(evolution.table, evolution.rows);
@@ -417,7 +422,7 @@ export const loadResource = Effect.fn("loadResource")(function* (
   const loadInTransactions = Effect.fnUntraced(function* () {
     const pull = yield* Stream.toPull(
       extractItems(resource, {
-        lastValue: startedFrom,
+        lastValue: startedFrom === undefined ? undefined : lastRealDay(startedFrom),
         resumeFrom: resumed?.position,
         setEstimatedTotal,
       }),

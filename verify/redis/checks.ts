@@ -10,6 +10,8 @@ const KILLED_JOURNEYS = new Set([
   "resume",
   "graphql-resume",
   "windows",
+  "sql-source-changes-mysql",
+  "sql-source-changes-ducklake",
 ]);
 
 const stagesOf = (check: Checker) =>

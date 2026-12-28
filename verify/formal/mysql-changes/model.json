@@ -1,0 +1,200 @@
+{
+  "module": "MysqlChanges",
+  "invariants": [
+    "NoSilentGap",
+    "NoNeedlessFault",
+    "RunsMakeProgress"
+  ],
+  "configs": [
+    {
+      "name": "two runs that overlap, a log of two transactions",
+      "constants": {
+        "Runs": "{\"first\", \"second\"}",
+        "MaxLog": "2",
+        "Writes": "{\"put-a\", \"put-b\", \"delete-a\"}",
+        "Owner": "{}"
+      }
+    },
+    {
+      "name": "an owner who purges the log or removes a file, a log of three transactions",
+      "constants": {
+        "Runs": "{\"first\"}",
+        "MaxLog": "3",
+        "Writes": "{\"put-a\", \"put-b\", \"other\"}",
+        "Owner": "{\"purge\", \"lose\"}"
+      }
+    },
+    {
+      "name": "a TRUNCATE in the log, a log of three transactions",
+      "constants": {
+        "Runs": "{\"first\"}",
+        "MaxLog": "3",
+        "Writes": "{\"put-a\", \"put-b\", \"move\", \"truncate\"}",
+        "Owner": "{}"
+      }
+    },
+    {
+      "name": "XA transactions, a log of four transactions",
+      "constants": {
+        "Runs": "{\"first\"}",
+        "MaxLog": "4",
+        "Writes": "{\"put-a\", \"xa\", \"xa-other\", \"commit\", \"rollback\"}",
+        "Owner": "{}"
+      }
+    },
+    {
+      "name": "an owner who resets or purges the log, a log of two transactions",
+      "constants": {
+        "Runs": "{\"first\"}",
+        "MaxLog": "2",
+        "Writes": "{\"put-a\", \"put-b\", \"delete-a\", \"other\"}",
+        "Owner": "{\"purge\", \"reset\"}"
+      }
+    },
+    {
+      "name": "two runs that overlap on the rows of another load, a log of two transactions",
+      "constants": {
+        "Runs": "{\"first\", \"second\"}",
+        "MaxLog": "2",
+        "Writes": "{\"put-a\", \"delete-a\"}",
+        "Owner": "{\"restart\", \"loaded\"}"
+      }
+    },
+    {
+      "name": "two runs that overlap while the owner resets or purges the log, a log of two transactions",
+      "deep": true,
+      "constants": {
+        "Runs": "{\"first\", \"second\"}",
+        "MaxLog": "2",
+        "Writes": "{\"put-a\", \"delete-a\"}",
+        "Owner": "{\"purge\", \"reset\"}"
+      }
+    },
+    {
+      "name": "everything the owner can do, a log of three transactions",
+      "deep": true,
+      "constants": {
+        "Runs": "{\"first\"}",
+        "MaxLog": "3",
+        "Writes": "{\"put-a\", \"delete-a\"}",
+        "Owner": "{\"purge\", \"reset\", \"lose\", \"restart\", \"loaded\"}"
+      }
+    },
+    {
+      "name": "XA transactions while the owner resets or purges the log, a log of three transactions",
+      "deep": true,
+      "constants": {
+        "Runs": "{\"first\"}",
+        "MaxLog": "3",
+        "Writes": "{\"put-a\", \"truncate\", \"xa\", \"commit\"}",
+        "Owner": "{\"purge\", \"reset\"}"
+      }
+    }
+  ],
+  "variants": {
+    "baseline": {
+      "description": "Faithful model of the feed, the fold, the checks and the position in packages/mysql/src/changes, of snapshot and streaming in packages/sql/src/changes/resource.ts, and of the cursor mark in packages/core/src/engine, with the copy it refuses over the rows of another load.",
+      "expected": null
+    },
+    "position-after-copy": {
+      "description": "A copy reads gtid_executed after its pages, so a change between a page and that read is in the cursor and not in the copy.",
+      "expected": "NoSilentGap",
+      "config": "two runs that overlap, a log of two transactions"
+    },
+    "dump-end-as-position": {
+      "description": "A run handles every transaction that the dump shows, so it reads the row of a transaction that the engine has not committed yet.",
+      "expected": "NoSilentGap",
+      "config": "two runs that overlap, a log of two transactions"
+    },
+    "rows-before-position": {
+      "description": "A run reads the rows before it reads gtid_executed, so a commit in between is in the cursor and not in the rows.",
+      "expected": "NoSilentGap",
+      "config": "two runs that overlap, a log of two transactions"
+    },
+    "no-cursor-compare": {
+      "description": "A run commits its cursor over any other cursor, so an older run puts a row back and the newer cursor stays.",
+      "expected": "NoSilentGap",
+      "config": "two runs that overlap, a log of two transactions"
+    },
+    "no-completeness-check": {
+      "description": "A run does not ask that each transaction of gtid_executed arrived, so a file that someone removed takes its changes with it.",
+      "expected": "NoSilentGap",
+      "config": "an owner who purges the log or removes a file, a log of three transactions"
+    },
+    "no-purged-check": {
+      "description": "A run does not compare gtid_purged with its position, so a copy resumes and ends without a fault after MySQL purged changes it needs.",
+      "expected": "NoSilentGap",
+      "config": "an owner who purges the log or removes a file, a log of three transactions"
+    },
+    "purged-anchor-asked": {
+      "description": "A run asks for its anchor after MySQL purged it, so it fails although the copy misses nothing.",
+      "expected": "NoNeedlessFault",
+      "config": "an owner who purges the log or removes a file, a log of three transactions"
+    },
+    "anchor-not-requested": {
+      "description": "The dump starts after the anchor, so the anchor never arrives and each run fails.",
+      "expected": "NoNeedlessFault",
+      "config": "two runs that overlap, a log of two transactions"
+    },
+    "ddl-ignored": {
+      "description": "A run passes a TRUNCATE as if it changed no row.",
+      "expected": "NoSilentGap",
+      "config": "a TRUNCATE in the log, a log of three transactions"
+    },
+    "xa-rows-ignored": {
+      "description": "A run accepts an XA PREPARE that changed the table. The run stops there each time at maxChanges and never moves.",
+      "expected": "RunsMakeProgress",
+      "config": "XA transactions, a log of four transactions"
+    },
+    "xa-prepare-counted": {
+      "description": "A prepared XA transaction of another table joins the cursor, so the run that meets its XA COMMIT takes it for one from before the copy and fails.",
+      "expected": "NoNeedlessFault",
+      "config": "XA transactions, a log of four transactions"
+    },
+    "xa-commit-ignored": {
+      "description": "A run passes the XA COMMIT of a transaction that was prepared before the copy, whose rows the log no longer shows.",
+      "expected": "NoSilentGap",
+      "config": "XA transactions, a log of four transactions"
+    },
+    "no-known-check": {
+      "description": "A run does not ask that the server has each transaction of its position, so it follows a server that was reset and has fewer.",
+      "expected": "NoSilentGap",
+      "config": "an owner who resets or purges the log, a log of two transactions"
+    },
+    "no-anchor-check": {
+      "description": "No run compares the commit time of the anchor, so the numbers that a reset server used again hide their changes.",
+      "expected": "NoSilentGap",
+      "config": "an owner who resets or purges the log, a log of two transactions"
+    },
+    "resume-skips-anchor": {
+      "description": "A copy resumes without the anchor check, so it ends without a fault and mixes rows from before and after a reset.",
+      "expected": "NoSilentGap",
+      "config": "an owner who resets or purges the log, a log of two transactions"
+    },
+    "stop-before-anchor": {
+      "description": "A run stops at maxChanges before the anchor arrived, so it never sees that the server was reset.",
+      "expected": "NoSilentGap",
+      "config": "an owner who resets or purges the log, a log of two transactions"
+    },
+    "equal-set-skips-dump": {
+      "description": "A run whose position equals gtid_executed reads no log, so a reset server with as many transactions looks unchanged.",
+      "expected": "NoSilentGap",
+      "config": "an owner who resets or purges the log, a log of two transactions"
+    },
+    "copy-without-anchor": {
+      "description": "A copy starts when the log holds no transaction to notice a reset by, so a change that a reset removed from the log is never missed.",
+      "expected": "NoSilentGap",
+      "config": "an owner who resets or purges the log, a log of two transactions"
+    },
+    "no-second-look": {
+      "description": "A copy that starts does not read gtid_executed again after its anchor, so after a reset it can take a transaction as its anchor that the engine has not committed yet, and read the row before it.",
+      "expected": "NoSilentGap",
+      "config": "an owner who resets or purges the log, a log of two transactions"
+    },
+    "copy-over-rows": {
+      "description": "The engine lets a copy start over the rows of another load, so a row that the source no longer has stays.",
+      "expected": "NoSilentGap",
+      "config": "two runs that overlap on the rows of another load, a log of two transactions"
+    }
+  }
+}

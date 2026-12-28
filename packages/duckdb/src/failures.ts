@@ -26,6 +26,16 @@ const REJECTED_VALUE: FailureClassification = {
   hint: "DuckDB rejected a value because it breaks a constraint or cannot be converted to its column type. Check the records the source returns.",
 };
 
+const EXPIRED_SNAPSHOT: FailureClassification = {
+  kind: "data",
+  hint: "DuckLake expired a snapshot that datatap still needed, so changes may be lost. Run with fullRefresh: true to load the table again, and expire only snapshots older than the time between runs.",
+};
+
+const OTHER_METADATA_SCHEMA: FailureClassification = {
+  kind: "data",
+  hint: "changes() reads the column history of the lake from the default schema of its metadata database. A lake attached with METADATA_SCHEMA or METADATA_CATALOG is not supported.",
+};
+
 const BY_MESSAGE: ReadonlyArray<readonly [RegExp, FailureClassification]> = [
   [/^TransactionContext Error: Conflict on/, CONFLICT],
   [/^TransactionContext Error: Catalog write-write conflict/, CONFLICT],
@@ -33,12 +43,14 @@ const BY_MESSAGE: ReadonlyArray<readonly [RegExp, FailureClassification]> = [
     /^TransactionContext Error: Failed to commit: PRIMARY KEY or UNIQUE constraint violation/,
     LOST_COMMIT,
   ],
-  [/^IO Error: Could not set lock on file/, FILE_LOCKED],
+  [/^IO Error: (?:Failed to attach DuckLake MetaData .*)?Could not set lock on file/s, FILE_LOCKED],
   [/^IO Error: Cannot open file .*: Permission denied/s, NOT_WRITABLE],
   [/which is attached in read-only mode!/, NOT_WRITABLE],
   [/^Constraint Error:/, REJECTED_VALUE],
   [/^Conversion Error:/, REJECTED_VALUE],
   [/^Out of Range Error:/, REJECTED_VALUE],
+  [/^Invalid Input Error: No snapshot found at version/, EXPIRED_SNAPSHOT],
+  [/Table with name ducklake_(table|column) does not exist/, OTHER_METADATA_SCHEMA],
 ];
 
 export const classifyDuckdbError = (error: unknown): FailureClassification | undefined =>

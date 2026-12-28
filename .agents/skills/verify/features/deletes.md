@@ -1,11 +1,11 @@
 # Deletes
 
-A `write: "merge"` resource with `deleted: (record) => boolean` removes the stored row of every record the source marks as deleted. The marked record still moves the cursor, a key that comes back later is stored again, and a run with nothing new changes nothing. `run` reports the removed rows as `deletedCount`, next to `rowCount` for the live ones.
+A `write: "merge"` resource with `deleted: (record) => boolean` removes the stored row of every record the source marks as deleted. The marked record still moves the cursor, a key that comes back later is stored again, and a run with nothing new changes nothing. `run` reports the marked records as `deletedCount`, next to `rowCount` for the live ones.
 
 ## Sub-features
 
 - `del-remove` a record marked deleted removes the row with its primary key, and no other row.
-- `del-count` the outcome's `deletedCount` counts the removed records, and `rowCount` counts only the live rows written.
+- `del-count` the outcome's `deletedCount` counts the records marked as deleted, whether or not a row was stored for them, and `rowCount` counts only the live records.
 - `del-cursor` a deletion record moves the stored cursor and its boundary, though no row carries that `updated_at`.
 - `del-schema` a field that only deletion records carry (`deleted`) still adds its column.
 - `del-recreate` a key that was deleted and later comes back live is stored again under the new run's load id.
@@ -35,5 +35,5 @@ Preconditions:
 - `check.cursor` compares the stored cursor with the newest stored row, which is wrong here: the cursor sits on a deleted record. The steps use `orders-state-cursor` only.
 - `snapshot.orderIds` lists every stored order id, in every destination's snapshot, so a wrong row removed shows up where a row count would not.
 - ClickHouse keeps a deleted key as a tombstone row (`_datatap_deleted = 1`) next to the row it replaces until a background merge, and a reader sees the table without them only through `FINAL`. The ClickHouse snapshot reads every `merge` table with `FINAL`, so `orders-ids`, `orders-rows` and `orders-rows-per-load` assert what a user reading with `FINAL` sees. The dump's `physicalRows` counts the table without `FINAL`, so it depends on when ClickHouse merges parts: after `retire` it is 255 (250 rows and 5 tombstones) before a merge and 250 after one, against 245 visible rows either way. Do not assert it.
-- A destination without a `delete` makes a resource with `deleted` fail before it loads. No first-party destination lacks one, so no journey drives it; `load.deletes.property.test.ts` in `packages/core` covers it.
+- A destination without a `delete` makes a resource with `deleted` fail before it loads. No first-party destination lacks one, so no journey drives it; `packages/core/src/datatap.deleted.test.ts` covers it. On ClickHouse a delete also fails on a table that datatap created before it could hold deleted rows, with a hint to run once with `fullRefresh: true`.
 - The mutation `deletes-never-applied` makes the engine skip the destination's `delete`. `deletes/retire.orders-ids` fails on every destination, and so do `retire.orders-rows`, `retire.orders-rows-per-load`, and the later steps' ids.

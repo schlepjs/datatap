@@ -7,7 +7,7 @@ import { fileRowCounts, seedFiles } from "./files.ts";
 
 export type SourceTarget = DatabaseTarget | { readonly kind: "files"; readonly directory: string };
 
-type DatabaseTarget =
+export type DatabaseTarget =
   | { readonly kind: "sqlite"; readonly path: string }
   | { readonly kind: "postgres"; readonly url: string; readonly schema: string }
   | { readonly kind: "mysql"; readonly url: string; readonly database: string }
@@ -126,6 +126,24 @@ const openMysql = async (url: string): Promise<Database> => {
   };
 };
 
+const isLake = (target: SourceTarget | undefined) =>
+  target?.kind === "duckdb" && target.path.startsWith("ducklake:");
+
+const createOrders = (database: Pick<Database, "run">, target: DatabaseTarget) => {
+  const sqlite = target.kind === "sqlite";
+  const key = isLake(target) ? "" : " PRIMARY KEY";
+
+  return database.run(
+    `CREATE TABLE ${qualify(target, "orders")} (id integer${key}, customer_id integer NOT NULL, status text NOT NULL, total_cents integer NOT NULL, items ${sqlite ? "text" : "json"} NOT NULL, updated_at ${sqlite ? "text" : target.kind === "mysql" ? "timestamp(6)" : "timestamptz"} NOT NULL)`,
+  );
+};
+
+const flush = async (database: Pick<Database, "run">, target: SourceTarget) => {
+  if (isLake(target)) {
+    await database.run("CALL ducklake_flush_inlined_data(current_database())");
+  }
+};
+
 const openDuckdb = async (path: string): Promise<Database> => {
   const { DuckDBInstance } = await import("@duckdb/node-api");
   const instance = await DuckDBInstance.create(path);
@@ -187,7 +205,7 @@ const create = async (
   total: number,
   publish: boolean,
 ) => {
-  const sqlite = target.kind === "sqlite";
+  const key = isLake(target) ? "" : " PRIMARY KEY";
   const insertCustomer = `INSERT INTO ${qualify(target, "customers")} VALUES (${[1, 2, 3, 4].map((index) => placeholder(target, index)).join(", ")})`;
 
   if (target.kind === "postgres") {
@@ -199,11 +217,9 @@ const create = async (
   }
 
   await database.run(
-    `CREATE TABLE ${qualify(target, "customers")} (id integer PRIMARY KEY, name text NOT NULL, address_city text NOT NULL, address_zip text NOT NULL)`,
+    `CREATE TABLE ${qualify(target, "customers")} (id integer${key}, name text NOT NULL, address_city text NOT NULL, address_zip text NOT NULL)`,
   );
-  await database.run(
-    `CREATE TABLE ${qualify(target, "orders")} (id integer PRIMARY KEY, customer_id integer NOT NULL, status text NOT NULL, total_cents integer NOT NULL, items ${sqlite ? "text" : "json"} NOT NULL, updated_at ${sqlite ? "text" : target.kind === "mysql" ? "timestamp(6)" : "timestamptz"} NOT NULL)`,
-  );
+  await createOrders(database, target);
 
   for (const customer of customers) {
     await database.run(insertCustomer, [
@@ -299,15 +315,32 @@ export const seedSource = async (
     }
 
     await database.run("COMMIT");
+
+    await flush(database, target);
   } finally {
     await database.close();
   }
 };
 
+export const connect = async (target: DatabaseTarget) => {
+  const database = await open(target);
+
+  return {
+    ...database,
+    table: (name: string) => qualify(target, name),
+    marker: (index: number) => placeholder(target, index),
+    timestamp: (index: number) => timestamp(target, index),
+    json: (index: number) => jsonText(target, index),
+    createOrders: () => createOrders(database, target),
+    flush: () => flush(database, target),
+    insert: (row: ReturnType<typeof order>) => insertOrder(database, target, row),
+  };
+};
+
 const tableNamesSql = (target: DatabaseTarget) =>
   target.kind === "sqlite"
     ? "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
-    : `SELECT table_name AS name FROM information_schema.tables WHERE table_schema = '${target.kind === "postgres" ? target.schema.replaceAll("'", "''") : target.kind === "mysql" ? target.database.replaceAll("'", "''") : "main"}' ORDER BY table_name`;
+    : `SELECT table_name AS name FROM information_schema.tables WHERE table_schema = '${target.kind === "postgres" ? target.schema.replaceAll("'", "''") : target.kind === "mysql" ? target.database.replaceAll("'", "''") : "main"}'${target.kind === "duckdb" ? " AND table_catalog = current_database()" : ""} ORDER BY table_name`;
 
 export const sourceRowCounts = async (target: SourceTarget) => {
   if (target.kind === "files") {

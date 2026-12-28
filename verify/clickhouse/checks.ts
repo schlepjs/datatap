@@ -237,7 +237,7 @@ export const clickhouseInvariants = (step: string, check: Checker) => {
     ROWS_LEFT_WITHOUT_MARKERS.get(step) ?? [],
   );
 
-  if (!ENDS_INSIDE_A_COMMIT.has(step) && !step.endsWith("/kill")) {
+  if (!ENDS_INSIDE_A_COMMIT.has(step) && !/\/(kill|killed-copy|killed-change)$/.test(step)) {
     check.equal("no-leftover-stages", stagesOf(check), []);
   }
 };

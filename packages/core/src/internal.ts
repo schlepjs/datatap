@@ -8,6 +8,7 @@ import type { TableSchema } from "./schema/types.ts";
 
 export { compare as compareCursorValues, cursorMark } from "./engine/incremental.ts";
 export { positionOf } from "./position.ts";
+export { MAX_NESTING_DEPTH } from "./schema/naming.ts";
 export {
   DELETED_COLUMN,
   LOAD_ID_COLUMN,

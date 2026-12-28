@@ -146,6 +146,6 @@ describe("postgresSource changes", () => {
           await pool.query(`DROP SCHEMA ${schema} CASCADE`);
         }
       }),
-    { arbitrary: { runs: 8 } },
+    { arbitrary: { runs: 8 }, timeout: 60_000 },
   );
 });

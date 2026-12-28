@@ -1,6 +1,7 @@
 import type { CursorValue, Resource, SourceRow, Writes } from "@datatap/core";
-import { sqlSource } from "@datatap/sql";
+import { sqlSource, tableChanges } from "@datatap/sql";
 
+import { duckdbFeed } from "./changes/feed.ts";
 import type { DuckdbOptions } from "./duckdb.ts";
 import { classifyDuckdbError } from "./failures.ts";
 import { duckdbReader } from "./reader.ts";
@@ -13,6 +14,13 @@ export type DuckdbTableOptions = Writes<SourceRow> & {
   readonly pageSize?: number | undefined;
 };
 
+export interface DuckdbChangesOptions {
+  readonly primaryKey: string | ReadonlyArray<string>;
+  readonly table?: string | undefined;
+  readonly pageSize?: number | undefined;
+  readonly maxChanges?: number | undefined;
+}
+
 export interface DiscoveredTable {
   readonly name: string;
   readonly primaryKey: ReadonlyArray<string>;
@@ -24,11 +32,31 @@ export interface DuckdbSource {
   readonly tables: (options?: {
     readonly configure?: ((table: DiscoveredTable) => DuckdbTableOptions | false) | undefined;
   }) => Promise<ReadonlyArray<Resource>>;
+  readonly changes: (name: string, options: DuckdbChangesOptions) => Resource;
 }
 
-export const duckdbSource = (options: DuckdbOptions): DuckdbSource =>
-  sqlSource({
+export const duckdbSource = (options: DuckdbOptions): DuckdbSource => {
+  const base = sqlSource({
     name: "duckdb",
     reader: duckdbReader(options),
     classify: classifyDuckdbError,
   });
+
+  return {
+    ...base,
+    changes: (name, changes) =>
+      tableChanges(
+        { source: "duckdb", base, classify: classifyDuckdbError },
+        name,
+        changes,
+        (primaryKey, maxChanges) =>
+          duckdbFeed({
+            location: options,
+            name,
+            primaryKey,
+            maxChanges,
+            pageSize: changes.pageSize,
+          }),
+      ),
+  };
+};
