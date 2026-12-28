@@ -1,6 +1,7 @@
 import type { CursorValue, Resource, SourceRow, Writes } from "@datatap/core";
 import { sqlSource } from "@datatap/sql";
 
+import { MysqlClient } from "./connection.ts";
 import { classifyMysqlError } from "./failures.ts";
 import type { MysqlOptions } from "./mysql.ts";
 import { mysqlReader } from "./reader.ts";
@@ -29,6 +30,6 @@ export interface MysqlSource {
 export const mysqlSource = (options: MysqlOptions): MysqlSource =>
   sqlSource({
     name: "mysql",
-    reader: mysqlReader(options, options.database),
+    reader: mysqlReader(MysqlClient.layer(options, options.database)),
     classify: classifyMysqlError,
   });

@@ -1,5 +1,6 @@
 import type { FailureClassification } from "@datatap/core";
-import { Predicate } from "effect";
+import { DriverError } from "@datatap/core/internal";
+import { Predicate, Schema } from "effect";
 
 const UNREACHABLE: FailureClassification = {
   kind: "transient",
@@ -99,3 +100,44 @@ export const classifyMysqlError = (error: unknown): FailureClassification | unde
       : BY_SQLSTATE_CLASS.get(sqlState.slice(0, SQLSTATE_CLASS_LENGTH)))
   );
 };
+
+const BINLOG_UNAVAILABLE: FailureClassification = {
+  kind: "data",
+  hint: "MySQL cannot serve the binary log from the stored position. Run with fullRefresh: true to load the table again, and keep the log longer with binlog_expire_logs_seconds.",
+};
+
+const REPLICATION_PRIVILEGE: FailureClassification = {
+  kind: "auth",
+  hint: "Following changes needs REPLICATION SLAVE and REPLICATION CLIENT. Run GRANT REPLICATION SLAVE, REPLICATION CLIENT ON *.* TO the user in the connection uri.",
+};
+
+const POOL_SETTINGS: FailureClassification = {
+  kind: "data",
+  hint: "Give mysqlSource() a uri, or install the newest mysql2 3.",
+};
+
+const SERVER_BEHIND: FailureClassification = {
+  kind: "transient",
+  hint: "Either the address leads to several servers and this one has not caught up, or the server was just reset. Run again, and point mysqlSource() at one server if this keeps happening.",
+};
+
+class CodedError extends Schema.TaggedError<CodedError, { readonly brand: unique symbol }>()(
+  "CodedError",
+  { code: Schema.String, message: Schema.String },
+) {}
+
+export const codedError = (
+  code: "DATATAP_POOL_SETTINGS" | "DATATAP_SERVER_BEHIND",
+  message: string,
+) => new DriverError({ cause: new CodedError({ code, message }) });
+
+const BY_REPLICATION_CODE: ReadonlyMap<string, FailureClassification> = new Map([
+  ["ER_SOURCE_FATAL_ERROR_READING_BINLOG", BINLOG_UNAVAILABLE],
+  ["ER_MASTER_FATAL_ERROR_READING_BINLOG", BINLOG_UNAVAILABLE],
+  ["ER_SPECIFIC_ACCESS_DENIED_ERROR", REPLICATION_PRIVILEGE],
+  ["DATATAP_POOL_SETTINGS", POOL_SETTINGS],
+  ["DATATAP_SERVER_BEHIND", SERVER_BEHIND],
+]);
+
+export const classifyChangesError = (error: unknown): FailureClassification | undefined =>
+  BY_REPLICATION_CODE.get(textOf(error, "code") ?? "") ?? classifyMysqlError(error);

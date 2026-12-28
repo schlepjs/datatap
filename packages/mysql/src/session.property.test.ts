@@ -21,6 +21,13 @@ const AppSession = Schema.Struct({
   app: intBetween(-1000, 1000),
   write: Schema.Literals(["append", "merge", "replace"]),
   records: intBetween(0, 4),
+  limit: Schema.Literals(["1", "200", "18446744073709551615"]),
+  isolation: Schema.Literals([
+    "READ-UNCOMMITTED",
+    "READ-COMMITTED",
+    "REPEATABLE-READ",
+    "SERIALIZABLE",
+  ]),
 });
 
 const offsetOf = (minutes: number) => {
@@ -43,7 +50,7 @@ const onlyConnection = async (pool: Pool, sql: string, values: Array<string | nu
 };
 
 const LOOK =
-  "SELECT CONNECTION_ID() AS id, @@session.time_zone AS zone, @@session.sql_mode AS mode, @@session.autocommit AS autocommit, @@session.character_set_client AS charset, @app AS app, ? AS text, IS_USED_LOCK(SHA2(CONCAT_WS('/', 'datatap-table', ?, 'items'), 256)) AS locked";
+  "SELECT CONNECTION_ID() AS id, @@session.time_zone AS zone, @@session.sql_mode AS mode, @@session.autocommit AS autocommit, @@session.character_set_client AS charset, @app AS app, CAST(@@session.sql_select_limit AS CHAR) AS selectLimit, @@session.transaction_isolation AS isolation, ? AS text, IS_USED_LOCK(SHA2(CONCAT_WS('/', 'datatap-table', ?, 'items'), 256)) AS locked";
 
 describe("a MySQL pool the app owns", () => {
   it.effect.prop(
@@ -55,12 +62,18 @@ describe("a MySQL pool the app owns", () => {
         const owned = createPool({ uri: mysqlUrl, connectionLimit: 1, charset: app.charset });
 
         try {
-          await onlyConnection(owned, "SET time_zone = ?, sql_mode = ?, autocommit = ?, @app = ?", [
-            offsetOf(app.zoneMinutes),
-            app.mode,
-            app.autocommit,
-            app.app,
-          ]);
+          await onlyConnection(
+            owned,
+            "SET time_zone = ?, sql_mode = ?, autocommit = ?, @app = ?, sql_select_limit = CAST(? AS UNSIGNED), transaction_isolation = ?",
+            [
+              offsetOf(app.zoneMinutes),
+              app.mode,
+              app.autocommit,
+              app.app,
+              app.limit,
+              app.isolation,
+            ],
+          );
 
           const before = await onlyConnection(owned, LOOK, ["é ü ß", database]);
 
@@ -89,6 +102,6 @@ describe("a MySQL pool the app owns", () => {
           );
         }
       }),
-    { arbitrary: { runs: 15 } },
+    { arbitrary: { runs: 15 }, timeout: 60_000 },
   );
 });

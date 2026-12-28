@@ -2,37 +2,41 @@ import { Predicate } from "effect";
 
 import type { SqlDialect } from "./dialect.ts";
 import type { Bound, KeyValue, ReadPlan } from "./plan.ts";
-import type { KeyPlaceholder, SourceRow, TableReading } from "./reader.ts";
+import type { KeyCondition, SourceRow, TableReading } from "./reader.ts";
 import type { SqlStatement, SqlValue } from "./statement.ts";
 
 type ReadDialect = Pick<SqlDialect, "table" | "identifier" | "placeholder" | "nullsFirst">;
 
-const WHOLE_ROW: TableReading = {
+const wholeRow = (dialect: ReadDialect): TableReading => ({
   columns: "*",
-  keyPlaceholder: (_column, placeholder) => placeholder,
-};
+  keyCondition: (column, operator, placeholder) =>
+    `${dialect.identifier(column)} ${operator} ${placeholder}`,
+});
 
 const afterClause = (
   dialect: ReadDialect,
   plan: ReadPlan,
   key: ReadonlyArray<KeyValue>,
-  keyPlaceholder: KeyPlaceholder,
+  keyCondition: KeyCondition,
 ) => {
   const values: Array<SqlValue> = [];
-  const place = ({ name, value }: { readonly name: string; readonly value: KeyValue }) => {
+  const compared = (
+    { name, value }: { readonly name: string; readonly value: KeyValue },
+    operator: "=" | ">",
+  ) => {
     values.push(value);
 
-    return keyPlaceholder(name, dialect.placeholder(values.length));
+    return keyCondition(name, operator, dialect.placeholder(values.length), value);
   };
   const pairs = plan.orderKey.flatMap((name, index) => {
     const value = key[index];
 
-    return value === undefined ? [] : [{ name, column: dialect.identifier(name), value }];
+    return value === undefined ? [] : [{ name, value }];
   });
   const disjuncts = pairs.map((pair, last) => {
-    const equal = pairs.slice(0, last).map((before) => `${before.column} = ${place(before)}`);
+    const equal = pairs.slice(0, last).map((before) => compared(before, "="));
 
-    return `(${[...equal, `${pair.column} > ${place(pair)}`].join(" AND ")})`;
+    return `(${[...equal, compared(pair, ">")].join(" AND ")})`;
   });
 
   return disjuncts.length === 0 ? undefined : { sql: disjuncts.join(" OR "), values };
@@ -42,15 +46,15 @@ const boundClause = (
   dialect: ReadDialect,
   plan: ReadPlan,
   bound: Bound,
-  keyPlaceholder: KeyPlaceholder,
+  keyCondition: KeyCondition,
 ) => {
   if (bound.kind === "after") {
-    return afterClause(dialect, plan, bound.key, keyPlaceholder);
+    return afterClause(dialect, plan, bound.key, keyCondition);
   }
 
   if (bound.kind === "from" && plan.cursorField !== undefined) {
     return {
-      sql: `${dialect.identifier(plan.cursorField)} >= ${keyPlaceholder(plan.cursorField, dialect.placeholder(1))}`,
+      sql: keyCondition(plan.cursorField, ">=", dialect.placeholder(1), bound.value),
       values: [bound.value],
     };
   }
@@ -62,9 +66,9 @@ export const pageStatement = (
   dialect: ReadDialect,
   plan: ReadPlan,
   bound: Bound,
-  reading: TableReading = WHOLE_ROW,
+  reading: TableReading = wholeRow(dialect),
 ): SqlStatement => {
-  const clause = boundClause(dialect, plan, bound, reading.keyPlaceholder);
+  const clause = boundClause(dialect, plan, bound, reading.keyCondition);
   const order = plan.orderKey.map((column, index) =>
     index === 0 && column === plan.cursorField
       ? dialect.nullsFirst(dialect.identifier(column))

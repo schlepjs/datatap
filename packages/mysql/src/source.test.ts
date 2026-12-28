@@ -285,6 +285,115 @@ describe("mysqlSource", () => {
     );
   });
 
+  it("pages over dates that no calendar has", async () => {
+    const database = await freshDatabase();
+    const connection = await admin.getConnection();
+
+    await connection.query("SET SESSION sql_mode = 'ALLOW_INVALID_DATES'");
+    await connection.query(`CREATE TABLE ${quoted(database)}.days (day DATE PRIMARY KEY)`);
+    await connection.query(
+      `INSERT INTO ${quoted(database)}.days VALUES ('0000-02-29'), ('0000-02-30'), ('2024-02-30'), ('2024-02-31'), ('2024-04-31')`,
+    );
+    connection.destroy();
+
+    const destination = memory();
+    const source = mysqlSource({ uri: mysqlUrl, database });
+
+    await datatap({ destination }).run(source.table("days", { primaryKey: "day", pageSize: 1 }));
+
+    expect(destination.rows("days").map(({ day }) => day)).toStrictEqual([
+      "0000-02-29",
+      "0000-02-30",
+      "2024-02-30",
+      "2024-02-31",
+      "2024-04-31",
+    ]);
+  });
+
+  it("computes generated columns as a strict session does when a page starts after an impossible day", async () => {
+    const database = await freshDatabase();
+    const days = `${quoted(database)}.days`;
+    const connection = await admin.getConnection();
+
+    await connection.query("SET SESSION sql_mode = 'ALLOW_INVALID_DATES'");
+    await connection.query(
+      `CREATE TABLE ${days} (day DATE, at DATETIME(6), txt VARCHAR(10), made DATE AS (STR_TO_DATE(txt, '%Y-%m-%d')) VIRTUAL, PRIMARY KEY (day, at))`,
+    );
+    await connection.query(
+      `INSERT INTO ${days} (day, at, txt) VALUES ('2024-02-31', '2024-02-30 01:00:00.000001', '2024-02-31'), ('2024-02-31', '2024-02-30 01:00:00.000002', '2024-02-31'), ('2024-03-01', '2024-03-01', '2024-02-31')`,
+    );
+    connection.destroy();
+
+    const destination = memory();
+    const source = mysqlSource({ uri: mysqlUrl, database });
+
+    await datatap({ destination }).run(
+      source.table("days", { primaryKey: ["day", "at"], pageSize: 1 }),
+    );
+
+    expect(
+      destination.rows("days").map(({ day, at, made }) => [day, at, made ?? null]),
+    ).toStrictEqual([
+      ["2024-02-31", "2024-02-30 01:00:00.000001", null],
+      ["2024-02-31", "2024-02-30 01:00:00.000002", null],
+      ["2024-03-01", "2024-03-01 00:00:00.000000", null],
+    ]);
+  });
+
+  it.each(["DATE", "DATETIME"])(
+    "loads a new row whose %s cursor is a day that no calendar has",
+    async (type) => {
+      const database = await freshDatabase();
+      const seen = `${quoted(database)}.seen`;
+      const destination = memory();
+      const source = mysqlSource({ uri: mysqlUrl, database });
+      const loadedIds = async () => {
+        await datatap({ destination }).run(
+          source.table("seen", { primaryKey: "id", write: "merge", cursor: { field: "at" } }),
+        );
+
+        return destination.rows("seen").map(({ id }) => id);
+      };
+
+      await admin.query(`CREATE TABLE ${seen} (id INT PRIMARY KEY, at ${type})`);
+      await admin.query(`INSERT INTO ${seen} VALUES (1, '2024-02-20')`);
+
+      const first = await loadedIds();
+      const connection = await admin.getConnection();
+
+      await connection.query("SET SESSION sql_mode = 'ALLOW_INVALID_DATES'");
+      await connection.query(`INSERT INTO ${seen} VALUES (2, '2024-02-31')`);
+      connection.destroy();
+
+      const second = await loadedIds();
+
+      await admin.query(`INSERT INTO ${seen} VALUES (3, '2024-03-01')`);
+
+      expect([first, second, await loadedIds()]).toStrictEqual([[1], [1, 2], [1, 2, 3]]);
+    },
+  );
+
+  it("computes generated columns as a strict session does", async () => {
+    const database = await freshDatabase();
+
+    await admin.query(
+      `CREATE TABLE ${quoted(database)}.days (day DATE PRIMARY KEY, txt VARCHAR(10), made DATE AS (STR_TO_DATE(txt, '%Y-%m-%d')) VIRTUAL)`,
+    );
+    await admin.query(
+      `INSERT IGNORE INTO ${quoted(database)}.days (day, txt) VALUES ('2024-02-29', '2024-02-31'), ('2024-12-31', '2024-02-31')`,
+    );
+
+    const destination = memory();
+    const source = mysqlSource({ uri: mysqlUrl, database });
+
+    await datatap({ destination }).run(source.table("days", { primaryKey: "day", pageSize: 1 }));
+
+    expect(destination.rows("days").map(({ day, made }) => [day, made ?? null])).toStrictEqual([
+      ["2024-02-29", null],
+      ["2024-12-31", null],
+    ]);
+  });
+
   it("reads from the database in the connection uri when no database option is given", async () => {
     const database = await freshDatabase();
     const destination = memory();

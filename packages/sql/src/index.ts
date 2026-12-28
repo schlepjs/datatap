@@ -17,7 +17,7 @@ export { catalogOf } from "./listing.ts";
 export { SqlReadError } from "./errors.ts";
 export { decimalOf, integerOf, isoTimestamptz } from "./decode.ts";
 export { SqlReader } from "./reader.ts";
-export type { KeyPlaceholder, SourceRow, SourceValue, TableReading } from "./reader.ts";
+export type { KeyCondition, SourceRow, SourceValue, TableReading } from "./reader.ts";
 export { keyOf, pageStatement } from "./page.ts";
 export type { KeyOf } from "./page.ts";
 export { readPlan } from "./plan.ts";
