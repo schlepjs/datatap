@@ -1,4 +1,4 @@
-export const LSN_FIELD = "_lsn";
+export { LSN_FIELD } from "@datatap/sql";
 
 const SEQUENCE_DIGITS = 12;
 const LSN_TEXT = /^([0-9A-F]{1,8})\/([0-9A-F]{1,8})$/i;

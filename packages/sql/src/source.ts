@@ -105,7 +105,7 @@ const pageItems = (
     : Effect.succeed([[...rows, encodePosition(next.key)], { kind: "after", key: next.key }]);
 };
 
-const stripLoadId = (rows: ReadonlyArray<SourceRow>): ReadonlyArray<SourceRow> => {
+export const stripLoadId = (rows: ReadonlyArray<SourceRow>): ReadonlyArray<SourceRow> => {
   const first = rows[0];
 
   if (first === undefined || !(LOAD_ID_COLUMN in first)) {

@@ -472,6 +472,45 @@ describe("postgresSource changes", () => {
     expect(idsAndStatus(destination)).toStrictEqual([]);
   });
 
+  it("applies the changes of one key in the order of the log when one run reads them all", async () => {
+    const shop = await fixture();
+    const destination = memory();
+    const tap = datatap({ destination });
+
+    await tap.run(shop.changes());
+    await shop.exec("INSERT INTO {schema}.orders VALUES (8, 'late', 8)");
+    await shop.exec("DELETE FROM {schema}.orders WHERE id = 8");
+    await shop.exec("DELETE FROM {schema}.orders WHERE id = 1");
+    await shop.exec("INSERT INTO {schema}.orders VALUES (1, 'again', 1)");
+    await tap.run(shop.changes());
+
+    const status = new Map(destination.rows("orders").map((row) => [row["id"], row["status"]]));
+
+    expect([status.has(8), status.get(1)]).toStrictEqual([false, "again"]);
+  });
+
+  it("fails a source column named _lsn at the first copy, and at the first change that has it", async () => {
+    const shop = await fixture();
+    const destination = memory();
+    const tap = datatap({ destination });
+    const refused = [
+      "data",
+      expect.stringContaining('column named "_lsn"'),
+      expect.stringContaining("Rename"),
+    ];
+
+    await tap.run(shop.changes());
+    await shop.exec("ALTER TABLE {schema}.orders ADD COLUMN _lsn TEXT");
+    await shop.exec("INSERT INTO {schema}.orders VALUES (9, 'late', 9, 'mine')");
+
+    const read = await runErrorOf(tap.run(shop.changes()));
+    const copy = await runErrorOf(datatap({ destination: memory() }).run(shop.changes()));
+
+    expect([read.kind, read.message, read.hint]).toStrictEqual(refused);
+    expect([copy.kind, copy.message, copy.hint]).toStrictEqual(refused);
+    expect(destination.rows("orders").map((row) => row["id"])).not.toContain(9);
+  });
+
   it("leaves no temporary slot on a pool that the caller keeps open", async () => {
     const shop = await fixture();
     const changes = postgresSource({ pool, schema: shop.schema }).changes("orders", {

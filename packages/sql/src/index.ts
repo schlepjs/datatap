@@ -23,7 +23,7 @@ export type { KeyOf } from "./page.ts";
 export { readPlan } from "./plan.ts";
 export type { Bound, KeyValue, PlanOptions, ReadPlan } from "./plan.ts";
 export { decodePosition, encodePosition } from "./position.ts";
-export { sqlSource } from "./source.ts";
+export { sqlSource, stripLoadId } from "./source.ts";
 export type { SqlSource, SqlSourceOptions, SqlTableOptions, SqlTablesOptions } from "./source.ts";
 export { plain } from "./statement.ts";
 export type { SqlStatement, SqlValue } from "./statement.ts";
@@ -37,3 +37,8 @@ export {
   truncate,
   writeRows,
 } from "./tables.ts";
+export { changesErrorFor, lsnColumnTaken, LSN_FIELD } from "./changes/feed.ts";
+export type { ChangeBatch, ChangeFeed, CopyStart } from "./changes/feed.ts";
+export { changesResource, tableChanges } from "./changes/resource.ts";
+export type { ChangesResourceOptions } from "./changes/resource.ts";
+export { changeCursor, changeStamp, readChangeCursor } from "./changes/position.ts";

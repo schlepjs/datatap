@@ -1,15 +1,12 @@
-import { position, resource as coreResource } from "@datatap/core";
-import type { Resource, ResourceContext, ResourceItems } from "@datatap/core";
-import { cursorMark, positionOf } from "@datatap/core/internal";
-import { SqlReadError } from "@datatap/sql";
-import type { SourceRow, SqlSource } from "@datatap/sql";
-import { Context, Effect, Layer, Predicate, Schema, Stream } from "effect";
+import type { CursorValue, Resource } from "@datatap/core";
+import { changesErrorFor, changesResource as sharedChangesResource } from "@datatap/sql";
+import type { ChangeFeed, SqlSource } from "@datatap/sql";
+import { Context, Effect, Layer } from "effect";
 
 import { PostgresClient } from "./connection.ts";
 import { classifyChangesError } from "./failures.ts";
 import { foldChanges } from "./fold.ts";
-import type { ChangeFault } from "./fold.ts";
-import { formatLsn, LSN_FIELD, lsnOfValue, lsnValue, parseLsn } from "./lsn.ts";
+import { formatLsn, lsnOfValue, lsnValue, parseLsn } from "./lsn.ts";
 import { decodeMessage } from "./pgoutput.ts";
 import type { PostgresOptions } from "./postgres.ts";
 import { sourceParserFor } from "./reader.ts";
@@ -28,12 +25,11 @@ type Client = Context.Service.Shape<typeof PostgresClient>;
 const DEFAULT_MAX_CHANGES = 10_000;
 const SLOT_NAME = /^[a-z0-9_]{1,63}$/;
 
-const describe = (cause: unknown) => (Predicate.isError(cause) ? cause.message : String(cause));
-
-const itemsOf = (items: ResourceItems) =>
-  Symbol.asyncIterator in items
-    ? Stream.fromAsyncIterable(items, (cause) => cause)
-    : Stream.fromIterable(items);
+const copyStart = (lsn: bigint) => ({
+  token: formatLsn(lsn),
+  mark: lsnValue(lsn, 0),
+  stamp: (sequence: number) => lsnValue(lsn, sequence),
+});
 
 export const changesResource = (
   base: SqlSource,
@@ -62,35 +58,7 @@ export const changesResource = (
     primaryKey,
     pageSize: changes.pageSize,
   });
-  const gone = new WeakSet<object>();
-
-  const dataFault = ({ message, hint }: ChangeFault) =>
-    new SqlReadError({
-      source: "postgres",
-      table: name,
-      message,
-      kind: "data",
-      hint,
-      cause: message,
-    });
-
-  const readError = (cause: unknown) => {
-    if (Schema.is(SqlReadError)(cause)) {
-      return cause;
-    }
-
-    const failure = Predicate.hasProperty(cause, "cause") ? cause.cause : cause;
-    const classification = classifyChangesError(failure);
-
-    return new SqlReadError({
-      source: "postgres",
-      table: name,
-      message: `Following changes of table "${name}" from postgres failed: ${describe(failure)}`,
-      kind: classification?.kind ?? "unknown",
-      hint: classification?.hint,
-      cause: failure,
-    });
-  };
+  const changesError = changesErrorFor("postgres", name);
 
   const withClient = <A, E>(use: (client: Client) => Effect.Effect<A, E>) =>
     Effect.scoped(
@@ -104,17 +72,17 @@ export const changesResource = (
   const lsnOf = Effect.fnUntraced(function* (rows: ReadonlyArray<{ readonly lsn: string }>) {
     return (
       parseLsn(rows[0]?.lsn ?? "") ??
-      (yield* dataFault({
-        message: `The replication slot "${slot}" does not exist in this database, so the changes since the last run are gone.`,
-        hint: "Run with fullRefresh: true to load the table again and create the slot.",
-      }))
+      (yield* changesError(
+        `The replication slot "${slot}" does not exist in this database, so the changes since the last run are gone.`,
+        "Run with fullRefresh: true to load the table again and create the slot.",
+      ))
     );
   });
 
-  const moved = dataFault({
-    message: `The replication slot "${slot}" is ahead of the position this destination stored, so the changes in between are gone for it.`,
-    hint: "Run again. If it fails again, another destination follows this table through the same slot, or the slot was created again after the last run. Give each destination a slot of its own with slot, then run with fullRefresh: true.",
-  });
+  const moved = changesError(
+    `The replication slot "${slot}" is ahead of the position this destination stored, so the changes in between are gone for it.`,
+    "Run again. If it fails again, another destination follows this table through the same slot, or the slot was created again after the last run. Give each destination a slot of its own with slot, then run with fullRefresh: true.",
+  );
 
   const flushedLsn = Effect.fnUntraced(function* ({ run }: Client) {
     const found = yield* run<{ readonly lsn: string }>(
@@ -133,10 +101,10 @@ export const changesResource = (
     const existing = found.rows[0];
 
     if (existing?.mine === false) {
-      return yield* dataFault({
-        message: `The replication slot "${slot}" belongs to the database "${existing.database}".`,
-        hint: "Slot names are shared by every database of the server. Pass slot with a name that no other database uses.",
-      });
+      return yield* changesError(
+        `The replication slot "${slot}" belongs to the database "${existing.database}".`,
+        "Slot names are shared by every database of the server. Pass slot with a name that no other database uses.",
+      );
     }
 
     const made = yield* run<{ readonly lsn: string }>(
@@ -153,7 +121,7 @@ export const changesResource = (
       [slot, formatLsn(lsn)],
     );
 
-  const snapshot = (context: ResourceContext) =>
+  const withPublication = <A, E>(use: (client: Client) => Effect.Effect<A, E>) =>
     withClient(
       Effect.fnUntraced(function* (client) {
         const publication = yield* client.run("SELECT 1 FROM pg_publication WHERE pubname = $1", [
@@ -161,62 +129,41 @@ export const changesResource = (
         ]);
 
         if (publication.rows.length === 0) {
-          return yield* dataFault({
-            message: `The publication "${changes.publication}" does not exist.`,
-            hint: `Run CREATE PUBLICATION ${changes.publication} FOR TABLE ${name}, then run again.`,
-          });
+          return yield* changesError(
+            `The publication "${changes.publication}" does not exist.`,
+            `Run CREATE PUBLICATION ${changes.publication} FOR TABLE ${name}, then run again.`,
+          );
         }
 
-        if (context.resumeFrom === undefined) {
-          return { lsn: yield* copyPosition(client), resumeFrom: undefined };
-        }
-
-        const split = context.resumeFrom.indexOf(" ");
-        const lsn = parseLsn(context.resumeFrom.slice(0, split));
-
-        if (lsn === undefined) {
-          return yield* dataFault({
-            message: `The stored position "${context.resumeFrom}" is not a position of a copy of this table.`,
-            hint: "Run with fullRefresh: true to load the table again.",
-          });
-        }
-
-        return (yield* flushedLsn(client)) > lsn
-          ? yield* moved
-          : { lsn, resumeFrom: context.resumeFrom.slice(split + 1) };
-      }),
-    ).pipe(
-      Effect.map(({ lsn, resumeFrom }) => {
-        let sequence = 0;
-        const stamp = <Item>(item: Item) => {
-          const reached = positionOf(item);
-
-          return reached === undefined
-            ? { ...item, [LSN_FIELD]: lsnValue(lsn, sequence++) }
-            : position(`${formatLsn(lsn)} ${reached}`);
-        };
-
-        return Stream.concat(
-          Stream.succeed<ReadonlyArray<object> | object>(cursorMark(undefined, lsnValue(lsn, 0))),
-          itemsOf(snapshotTable.load({ ...context, resumeFrom })).pipe(
-            Stream.map((page): ReadonlyArray<object> | object =>
-              Array.isArray(page) ? page.map(stamp) : stamp(page),
-            ),
-          ),
-        );
+        return yield* use(client);
       }),
     );
 
-  const streaming = (lastValue: string | number) =>
+  const start = withPublication((client) => Effect.map(copyPosition(client), copyStart));
+
+  const resume = (token: string) =>
+    withPublication(
+      Effect.fnUntraced(function* (client) {
+        const lsn = parseLsn(token);
+
+        if (lsn === undefined) {
+          return undefined;
+        }
+
+        return (yield* flushedLsn(client)) > lsn ? yield* moved : copyStart(lsn);
+      }),
+    );
+
+  const read = (lastValue: CursorValue) =>
     withClient(
       Effect.fnUntraced(function* (client) {
         const cursor = lsnOfValue(lastValue);
 
         if (cursor === undefined) {
-          return yield* dataFault({
-            message: `The stored cursor "${String(lastValue)}" is not a log position.`,
-            hint: "Run with fullRefresh: true to load the table again from a new slot.",
-          });
+          return yield* changesError(
+            `The stored cursor "${String(lastValue)}" is not a log position.`,
+            "Run with fullRefresh: true to load the table again from a new slot.",
+          );
         }
 
         yield* advance(client, cursor);
@@ -243,33 +190,29 @@ export const changesResource = (
         );
 
         if (folded.kind === "fault") {
-          return yield* dataFault(folded);
-        }
-
-        for (const record of folded.deletes) {
-          gone.add(record);
+          return yield* changesError(folded.message, folded.hint);
         }
 
         const reached = peeked.rows.length < maxChanges ? end : (folded.lastCommit ?? cursor);
 
-        return Stream.make<ReadonlyArray<ReadonlyArray<object>>>(
-          [cursorMark(lastValue, lsnValue(reached, 0))],
-          folded.records,
-        );
+        return {
+          reached: lsnValue(reached, 0),
+          records: folded.records,
+          deletes: folded.deletes,
+          inLogOrder: true,
+        };
       }),
     );
 
-  return coreResource<ResourceItems, SourceRow>(name, {
-    write: "merge",
+  const feed: ChangeFeed = { start, resume, read };
+
+  return sharedChangesResource({
+    source: "postgres",
+    name,
     primaryKey,
     table: changes.table,
-    cursor: { field: LSN_FIELD },
-    deleted: (record) => gone.has(record),
-    load: (context) =>
-      Stream.toAsyncIterable(
-        Stream.unwrap(
-          context.lastValue === undefined ? snapshot(context) : streaming(context.lastValue),
-        ).pipe(Stream.mapError(readError)),
-      ),
+    copy: snapshotTable,
+    feed,
+    classify: classifyChangesError,
   });
 };
